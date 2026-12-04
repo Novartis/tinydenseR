@@ -1,3 +1,38 @@
+# tinydenseR 0.1.1.0000
+
+## Persisted, write-once on-disk cache (opt-in)
+
+- **`get.map(.cache.persist = TRUE, .cache.path = )`** keeps the on-disk
+  cache after the R session ends, so an object saved with `saveRDS()` can be
+  loaded and analysed later, e.g. from a shared trial folder. A persisted
+  cache is **write-once**: no tinydenseR function modifies or deletes its
+  files, and the folder may be read-only for analysts.
+- `celltyping()`, `set_active_celltyping()`, `import_cell_annotations()`,
+  `recluster()` and `set_active_clustering()` gain `.cache.path` and
+  `.cache.persist`. On a persisted object they write the re-derived
+  cell-level labels to a new run folder under a write folder (`.cache.path`,
+  then `@config$.cache.write.root`, then `getOption("tinydenseR.cache.path")`)
+  and stop with a clear message if none is set. Write folders are deleted at
+  session end unless `.cache.persist = TRUE`.
+- `tdr_cache_cleanup()` never deletes a persisted cache (only session-scoped
+  write folders); `tdr_cache_info()` reports persistence and write folders;
+  `tdr_cache_validate()` also checks file sizes for persisted caches.
+- New **`tdr_cache_relocate()`** points a persisted cache at its new location
+  after the folder has been moved.
+- Defaults are unchanged: without `.cache.persist = TRUE`, the cache is
+  session-scoped and rewritten in place as before. The new arguments are
+  ignored, with a warning, on objects whose cache is not persisted.
+
+## Bug fixes
+
+- `import_cell_annotations()` without `.celltype.vec` on an object that has
+  already been through `get.map()` restored only the landmark-level active
+  celltyping (`$ids`); the cell-level labels and the celltyping composition
+  matrices were left from the last imported column. They are now restored to
+  match the active solution (or removed, if there was none).
+
+---
+
 # tinydenseR 0.1.0.0000
 
 # tinydenseR 0.0.3.0001
