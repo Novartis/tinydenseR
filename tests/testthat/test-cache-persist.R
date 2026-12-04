@@ -667,3 +667,73 @@ test_that("tdr_cache_validate() checks file sizes for persisted caches only", {
                  fixed = TRUE)
   tdr_cache_cleanup(obj) |> suppressMessages()
 })
+
+# ── C5: tdr_cache_relocate() ────────────────────────────────────────────
+
+test_that("T12/C5: a moved persisted cache is relocated, validates and reads identically", {
+  cube <- .cp_cube()
+  wd <- withr::local_tempdir()
+  cube <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .name = "w",
+                     .verbose = FALSE, .cache.path = wd)
+  reads <- .cp_read_cellmap(cube)
+  old_root <- cube@config$.cache.root
+  write_paths <- .cp_paths(cube, "celltyping")
+
+  dest <- withr::local_tempdir()
+  expect_true(file.copy(old_root, dest, recursive = TRUE))
+  unlink(old_root, recursive = TRUE)
+  new_root <- file.path(dest, basename(old_root))
+  expect_error(tdr_cache_validate(cube, .verbose = FALSE), "MISSING")
+
+  expect_message(moved <- tdr_cache_relocate(cube, new_root),
+                 "Relocated cache root:", fixed = TRUE)
+  expect_identical(moved@config$.cache.root, normalizePath(new_root, winslash = "/"))
+  expect_silent(tdr_cache_validate(moved, .verbose = FALSE))
+  expect_identical(.cp_read_cellmap(moved), reads)
+  # Attributes kept; write-folder paths (outside the root) untouched
+  for (s in c("clustering", "nearest.lm", "fuzzy.graphs")) {
+    pick <- function(o, sn) {
+      if (s == "clustering") o@cellmap$clustering$ids[[sn]] else o@cellmap[[s]][[sn]]
+    }
+    for (sn in names(moved@cells)) {
+      v_new <- pick(moved, sn)
+      v_old <- pick(cube, sn)
+      expect_identical(attributes(v_new), attributes(v_old))
+      expect_true(startsWith(v_new, moved@config$.cache.root))
+    }
+  }
+  expect_identical(.cp_paths(moved, "celltyping"), write_paths)
+
+  # The relocated object still honours write-once against its new root
+  md5 <- .cp_md5_dir(new_root)
+  wd2 <- withr::local_tempdir()
+  o <- suppressWarnings(recluster(moved, .cl.resolution.parameter = 20,
+                                  .verbose = FALSE, .cache.path = wd2))
+  expect_true(.cp_consistent(o, "clustering"))
+  expect_identical(.cp_md5_dir(new_root), md5)
+})
+
+test_that("T12/C5: tdr_cache_relocate() refuses size mismatches, missing files and non-persisted objects", {
+  cube <- .cp_cube()
+  old_root <- cube@config$.cache.root
+  dest <- withr::local_tempdir()
+  file.copy(old_root, dest, recursive = TRUE)
+  new_root <- file.path(dest, basename(old_root))
+
+  f <- file.path(new_root, "nearest.lm", "sample3.rds")
+  writeBin(readBin(f, "raw", file.size(f))[-1], f)
+  expect_error(tdr_cache_relocate(cube, new_root),
+               "SIZE MISMATCH: nearest.lm/sample3", fixed = TRUE)
+  unlink(f)
+  expect_error(tdr_cache_relocate(cube, new_root),
+               "MISSING: nearest.lm/sample3", fixed = TRUE)
+  expect_error(tdr_cache_relocate(cube, file.path(dest, "nope")),
+               ".new.root does not exist", fixed = TRUE)
+
+  obj <- .cp_map(.cp_graph2())
+  expect_error(tdr_cache_relocate(obj, new_root),
+               "tdr_cache_relocate() is for persisted caches", fixed = TRUE)
+  expect_error(tdr_cache_relocate(list(), new_root), "x must be a TDRObj.",
+               fixed = TRUE)
+  tdr_cache_cleanup(obj) |> suppressMessages()
+})

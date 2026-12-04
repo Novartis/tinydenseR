@@ -785,8 +785,10 @@ get.graph.TDRObj <-
 #' session end unless \code{.cache.persist = TRUE} is passed to that
 #' function.  \code{\link{tdr_cache_cleanup}} never deletes the persisted
 #' run folder (only session-scoped write folders);
-#' \code{\link{tdr_cache_info}} lists the write folders; and
-#' \code{\link{tdr_cache_validate}} also checks file sizes.
+#' \code{\link{tdr_cache_info}} lists the write folders;
+#' \code{\link{tdr_cache_validate}} also checks file sizes; and
+#' \code{\link{tdr_cache_relocate}} updates the paths after the run folder
+#' has been moved.
 #' 
 #' @seealso \code{\link{get.graph}}, \code{\link{get.lm}}, \code{\link{celltyping}}
 #' 

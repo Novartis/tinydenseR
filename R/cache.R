@@ -932,3 +932,108 @@ tdr_cache_info <- function(.tdr.obj) {
   
   invisible(out)
 }
+
+#' Point a persisted cache at its new location after moving it
+#'
+#' After the persisted run folder of a saved object (\code{get.map(...,
+#' .cache.persist = TRUE)}) has been moved or copied (e.g.\ together with
+#' the saved object to another share), rewrites every path string under
+#' \code{@config$.cache.root} to the same relative path under
+#' \code{.new.root}, keeping the \code{schema_v} and \code{bytes}
+#' attributes, and sets \code{@config$.cache.root} to \code{.new.root}.
+#' Path strings outside \code{@config$.cache.root} (write folders) are not
+#' changed.
+#'
+#' Nothing is written to disk.  Before changing anything, every target
+#' file must exist and its size must equal its recorded \code{bytes};
+#' otherwise the function stops and lists the problems.
+#'
+#' @param x A \code{\linkS4class{TDRObj}} with a persisted on-disk cache.
+#' @param .new.root Character scalar: the new location of the run folder
+#'   itself, i.e.\ the folder that contains the \code{clustering/},
+#'   \code{nearest.lm/}, \code{fuzzy.graphs/} (and \code{celltyping/})
+#'   sub-folders.
+#' @return The updated \code{x}.
+#' @seealso \code{\link{get.map}}, \code{\link{tdr_cache_validate}},
+#'   \code{\link{tdr_cache_info}}
+#' @examples
+#' \dontrun{
+#' cube <- readRDS("/new/share/cube.rds")
+#' cube <- tdr_cache_relocate(cube, "/new/share/cache/run_20260302_143012_a7f3c1b2")
+#' tdr_cache_validate(cube)
+#' }
+#' @export
+tdr_cache_relocate <- function(x, .new.root) {
+  if (!is.TDRObj(x)) stop("x must be a TDRObj.")
+  if (!isTRUE(x@config$.cache.persist)) {
+    stop("tdr_cache_relocate() is for persisted caches ",
+         "(get.map(.cache.persist = TRUE)).")
+  }
+  old_root <- x@config$.cache.root
+  if (is.null(old_root)) stop("This object has no on-disk cache root.")
+  if (!is.character(.new.root) || length(.new.root) != 1L ||
+      is.na(.new.root) || !nzchar(.new.root)) {
+    stop(".new.root must be a single non-empty character string.")
+  }
+  if (!dir.exists(.new.root)) {
+    stop(".new.root does not exist: ", .new.root)
+  }
+  new_root <- normalizePath(.new.root, winslash = "/", mustWork = TRUE)
+  prefix <- paste0(old_root, "/")
+
+  # Pass 1: compute and check every new path; change nothing yet
+  relocate_list <- function(lst, slot_name) {
+    problems <- character(0)
+    out <- lst
+    for (sn in names(lst)) {
+      val <- lst[[sn]]
+      if (!(is.character(val) && length(val) == 1L &&
+            !is.null(attr(val, "schema_v")))) next
+      if (!startsWith(val, prefix)) next
+      new_val <- file.path(new_root, substring(val, nchar(prefix) + 1L))
+      if (!file.exists(new_val)) {
+        problems <- c(problems, paste0("MISSING: ", slot_name, "/", sn,
+                                       " -> ", new_val))
+      } else if (!is.null(attr(val, "bytes")) &&
+                 !isTRUE(file.size(new_val) == attr(val, "bytes"))) {
+        problems <- c(problems, paste0("SIZE MISMATCH: ", slot_name, "/", sn,
+                                       " -> ", new_val, " (expected ",
+                                       attr(val, "bytes"), " bytes, found ",
+                                       file.size(new_val), ")"))
+      }
+      attributes(new_val) <- attributes(val)
+      out[[sn]] <- new_val
+    }
+    list(lst = out, problems = problems)
+  }
+
+  res <- list(
+    clustering   = relocate_list(x@cellmap$clustering$ids, "clustering"),
+    celltyping   = relocate_list(x@cellmap$celltyping$ids, "celltyping"),
+    nearest.lm   = relocate_list(x@cellmap$nearest.lm, "nearest.lm"),
+    fuzzy.graphs = relocate_list(x@cellmap$fuzzy.graphs, "fuzzy.graphs")
+  )
+  problems <- unlist(lapply(res, `[[`, "problems"), use.names = FALSE)
+  if (length(problems) > 0L) {
+    stop("Cannot relocate the cache to '", new_root, "' (\n  ",
+         paste(problems, collapse = "\n  "),
+         "\n)\nThe object is unchanged.")
+  }
+
+  # Pass 2: apply
+  if (!is.null(x@cellmap$clustering$ids)) {
+    x@cellmap$clustering$ids <- res$clustering$lst
+  }
+  if (!is.null(x@cellmap$celltyping$ids)) {
+    x@cellmap$celltyping$ids <- res$celltyping$lst
+  }
+  if (!is.null(x@cellmap$nearest.lm)) {
+    x@cellmap$nearest.lm <- res$nearest.lm$lst
+  }
+  if (!is.null(x@cellmap$fuzzy.graphs)) {
+    x@cellmap$fuzzy.graphs <- res$fuzzy.graphs$lst
+  }
+  x@config$.cache.root <- new_root
+  message("Relocated cache root: ", old_root, " -> ", new_root)
+  x
+}

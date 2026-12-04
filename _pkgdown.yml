@@ -139,6 +139,7 @@ reference:
   - tdr_cache_info
   - tdr_cache_validate
   - tdr_cache_cleanup
+  - tdr_cache_relocate
 
 - title: Internal
   desc: Internal helper functions (not part of the public API)
