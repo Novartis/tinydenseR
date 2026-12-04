@@ -4,13 +4,20 @@
 \alias{.refresh_clustering}
 \title{Refresh all clustering-dependent downstream slots}
 \usage{
-.refresh_clustering(.tdr.obj, .verbose = FALSE)
+.refresh_clustering(
+  .tdr.obj,
+  .verbose = FALSE,
+  .cache.path = NULL,
+  .cache.persist = FALSE
+)
 }
 \arguments{
 \item{.tdr.obj}{A TDRObj with \code{@landmark.annot$clustering$ids}
 already set to the new values.}
 
 \item{.verbose}{Logical; print progress messages.}
+
+\item{.cache.path, .cache.persist}{Passed to \code{.relabel_cellmap()}.}
 }
 \value{
 The modified \code{.tdr.obj}.

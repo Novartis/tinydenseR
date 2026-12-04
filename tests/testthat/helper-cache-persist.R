@@ -119,11 +119,11 @@
   stored <- .tdr_get_map_slot_all(obj, annot)
   expected <- .cp_recompute_ids(obj, annot)
   if (!identical(stored, expected)) return(FALSE)
-  counts <- t(vapply(names(obj@cells), function(sn) {
+  counts <- do.call(rbind, lapply(names(obj@cells), function(sn) {
     tb <- table(factor(stored[[sn]],
                        levels = colnames(obj@density$composition[[annot]]$cell.count)))
     as.numeric(tb)
-  }, numeric(ncol(obj@density$composition[[annot]]$cell.count))))
+  }))
   isTRUE(all.equal(unname(counts),
                    unname(obj@density$composition[[annot]]$cell.count))) &&
     setequal(colnames(obj@density$composition[[annot]]$cell.count),

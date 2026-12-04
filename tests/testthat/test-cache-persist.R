@@ -1,0 +1,565 @@
+#####
+# Copyright 2025 Novartis Biomedical Research Inc.
+#
+# Licensed under the MIT License (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# https://www.mit.edu/~amini/LICENSE.md
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#####
+
+# ======================================================================
+# test-cache-persist.R
+#
+# Persisted, write-once on-disk cache: get.map(.cache.persist = TRUE)
+# and the .cache.path / .cache.persist arguments of celltyping(),
+# set_active_celltyping(), import_cell_annotations(), recluster() and
+# set_active_clustering().  Each test names the requirement it covers
+# (R1-R3, C1-C5) and its test ID (T1-T12).  Helpers: helper-cache-persist.R
+# ======================================================================
+
+library(testthat)
+library(tinydenseR)
+
+.cp_cells_dir <- withr::local_tempdir(.local_envir = testthat::teardown_env())
+
+# Graph-stage object with two celltyping and two clustering solutions
+# stored at landmark level; the active ones are "orig" / the default
+# Leiden solution, so the cube is mapped with consistent per-cell labels.
+.cp_graph2 <- local({
+  g <- NULL
+  function() {
+    if (is.null(g)) {
+      o <- .cp_build_graph(cells_dir = .cp_cells_dir)
+      first_cl <- setdiff(names(o@landmark.annot$clustering), "ids")[1]
+      o <- lm.cluster(o, .cl.resolution.parameter = 5, .column.name = "res5",
+                      .verbose = FALSE)
+      o <- set_active_clustering(o, first_cl, .verbose = FALSE)
+      o <- celltyping(o, .cp_ct_map(o, swap = TRUE), .name = "swap",
+                      .verbose = FALSE)
+      o <- celltyping(o, .cp_ct_map(o), .name = "orig", .verbose = FALSE)
+      g <<- o
+    }
+    g
+  }
+})
+
+# A persisted cube in a fresh temporary folder (removed with the test).
+.cp_cube <- function(env = parent.frame()) {
+  d <- withr::local_tempdir(.local_envir = env)
+  .cp_map(.cp_graph2(), .cache.persist = TRUE, .cache.path = d)
+}
+
+.cp_under <- function(paths, dir) {
+  all(startsWith(unname(paths),
+                 paste0(normalizePath(dir, winslash = "/"), "/")))
+}
+
+# The five functions, each applied with optional extra arguments.
+.cp_five <- list(
+  celltyping = list(slot = "celltyping", fn = function(o, ...) {
+    celltyping(o, .cp_ct_map(GetTDR(o), swap = TRUE), .name = "new",
+               .verbose = FALSE, ...)
+  }),
+  set_active_celltyping = list(slot = "celltyping", fn = function(o, ...) {
+    set_active_celltyping(o, "swap", .verbose = FALSE, ...)
+  }),
+  import_cell_annotations = list(slot = "celltyping", fn = function(o, ...) {
+    import_cell_annotations(o, .cell.meta = .cp_cell_meta(GetTDR(o)),
+                            .sample.var = "sample", .celltype.vec = "colX",
+                            .verbose = FALSE, ...)
+  }),
+  recluster = list(slot = "clustering", fn = function(o, ...) {
+    suppressWarnings(recluster(o, .cl.resolution.parameter = 20,
+                               .column.name = "res20", .verbose = FALSE, ...))
+  }),
+  set_active_clustering = list(slot = "clustering", fn = function(o, ...) {
+    suppressWarnings(set_active_clustering(o, "res5", .verbose = FALSE, ...))
+  })
+)
+
+.cp_readonly_re <- "cache is persisted and read-only; give .cache.path"
+
+# ── C1: get.map(.cache.persist) ─────────────────────────────────────────
+
+test_that("T2/C1: .cache.persist = TRUE requires .cache.path and .cache.on.disk", {
+  expect_error(
+    .cp_map(.cp_graph2(), .cache.persist = TRUE),
+    ".cache.persist = TRUE requires .cache.path: a folder that outlives the R session (not tempdir()).",
+    fixed = TRUE
+  )
+  d <- withr::local_tempdir()
+  expect_error(
+    .cp_map(.cp_graph2(), .cache.persist = TRUE, .cache.path = d,
+            .cache.on.disk = FALSE),
+    ".cache.persist = TRUE requires .cache.on.disk = TRUE: a persisted cache lives on disk.",
+    fixed = TRUE
+  )
+  for (bad in list(NA, "yes", c(TRUE, TRUE), 1)) {
+    expect_error(.cp_map(.cp_graph2(), .cache.persist = bad),
+                 ".cache.persist must be TRUE or FALSE.", fixed = TRUE)
+  }
+  # Nothing was written by the failed calls
+  expect_length(list.files(d, recursive = TRUE, all.files = TRUE), 0L)
+})
+
+test_that("T1/R1: explicit .cache.persist = FALSE is identical to the default", {
+  a <- .cp_map(.cp_graph2())
+  b <- .cp_map(.cp_graph2(), .cache.persist = FALSE)
+  expect_false(".cache.persist" %in% names(b@config))
+  expect_identical(names(a@config), names(b@config))
+  expect_true(b@config$.cache.root %in% .tdr_cleanup_env$registered_dirs)
+  expect_identical(.cp_read_cellmap(a), .cp_read_cellmap(b))
+  expect_identical(a@density, b@density)
+  tdr_cache_cleanup(a) |> suppressMessages()
+  tdr_cache_cleanup(b) |> suppressMessages()
+})
+
+test_that("C1: a persisted get.map() is not registered for deletion and records .cache.persist", {
+  d <- withr::local_tempdir()
+  cube <- .cp_map(.cp_graph2(), .cache.persist = TRUE, .cache.path = d)
+  root <- cube@config$.cache.root
+  expect_identical(dirname(root), normalizePath(d))
+  expect_match(basename(root), "^run_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}$")
+  expect_false(root %in% .tdr_cleanup_env$registered_dirs)
+  expect_true(isTRUE(cube@config$.cache.persist))
+  expect_setequal(list.files(root),
+                  c("clustering", "celltyping", "nearest.lm", "fuzzy.graphs"))
+  expect_true(.cp_consistent(cube, "celltyping"))
+  expect_true(.cp_consistent(cube, "clustering"))
+
+  # Re-mapping without .cache.persist gives an ordinary, non-persisted object
+  re <- .cp_map(cube)
+  expect_null(re@config$.cache.persist)
+  expect_true(re@config$.cache.root %in% .tdr_cleanup_env$registered_dirs)
+  tdr_cache_cleanup(re) |> suppressMessages()
+})
+
+test_that("T8/C1: persisted, non-persisted and in-memory maps hold identical cell-level data", {
+  cube <- .cp_cube()
+  disk <- .cp_map(.cp_graph2())
+  mem  <- .cp_map(.cp_graph2(), .cache.on.disk = FALSE)
+  expect_identical(.cp_read_cellmap(cube), .cp_read_cellmap(mem))
+  expect_identical(.cp_read_cellmap(disk), .cp_read_cellmap(mem))
+  expect_identical(cube@density, mem@density)
+  expect_identical(cube@landmark.annot, mem@landmark.annot)
+  tdr_cache_cleanup(disk) |> suppressMessages()
+})
+
+test_that("R2/C1: get.map() never reuses an existing run folder of a persisted cache", {
+  d <- withr::local_tempdir()
+  key <- "run_20260101_000000_deadbeef"
+  dir.create(file.path(d, key, "clustering"), recursive = TRUE)
+  sentinel <- file.path(d, key, "clustering", "sample1.rds")
+  saveRDS("do not touch", sentinel)
+  md5 <- .cp_md5_dir(file.path(d, key))
+
+  testthat::local_mocked_bindings(.tdr_make_run_key = function() key)
+  cube <- .cp_map(.cp_graph2(), .cache.persist = TRUE, .cache.path = d)
+  expect_false(identical(basename(cube@config$.cache.root), key))
+  expect_identical(.cp_md5_dir(file.path(d, key)), md5)
+  expect_identical(readRDS(sentinel), "do not touch")
+})
+
+test_that("C1: write folders get distinct run folders without touching the caller's RNG", {
+  d <- withr::local_tempdir()
+  set.seed(1)
+  seed_before <- .Random.seed
+  a <- .tdr_cache_new_run_dir(d)
+  b <- .tdr_cache_new_run_dir(d)
+  expect_identical(.Random.seed, seed_before)
+  expect_false(identical(a, b))
+  expect_true(dir.exists(a) && dir.exists(b))
+  # Same user seed in "another session" still gives another folder
+  set.seed(1)
+  c <- .tdr_cache_new_run_dir(d)
+  expect_false(c %in% c(a, b))
+})
+
+# ── C2: write-once relabelling ──────────────────────────────────────────
+
+for (nm in names(.cp_five)) {
+  local({
+    nm <- nm
+    spec <- .cp_five[[nm]]
+    test_that(paste0("T4/R2/C2: ", nm, "() on a persisted cube writes only to a new write folder"), {
+      cube <- .cp_cube()
+      root <- cube@config$.cache.root
+      md5 <- .cp_md5_dir(root)
+      saved <- withr::local_tempfile(fileext = ".rds")
+      saveRDS(cube, saved)
+      wd <- withr::local_tempdir()
+
+      out <- spec$fn(cube, .cache.path = wd)
+
+      # Persisted files unchanged (every byte, no new or removed files)
+      expect_identical(.cp_md5_dir(root), md5)
+      # Only the rewritten slot moved, into one new run folder under wd
+      expect_true(.cp_under(.cp_paths(out, spec$slot), wd))
+      run_dirs <- unique(dirname(dirname(.cp_paths(out, spec$slot))))
+      expect_length(run_dirs, 1L)
+      expect_identical(list.files(wd), basename(run_dirs))
+      for (s in setdiff(c("clustering", "celltyping", "nearest.lm", "fuzzy.graphs"),
+                        spec$slot)) {
+        expect_identical(.cp_paths(out, s), .cp_paths(cube, s))
+      }
+      expect_identical(out@config$.cache.root, root)
+      expect_true(isTRUE(out@config$.cache.persist))
+      rec <- out@config$.cache.write.dirs
+      expect_identical(rec$path, run_dirs)
+      expect_identical(rec$slot, spec$slot)
+      expect_false(rec$persist)
+      # Session-scoped by default
+      expect_true(run_dirs %in% .tdr_cleanup_env$registered_dirs)
+
+      # Both objects are internally consistent
+      expect_true(.cp_consistent(out, spec$slot))
+      reloaded <- readRDS(saved)
+      expect_identical(.cp_read_cellmap(reloaded), .cp_read_cellmap(cube))
+      expect_true(.cp_consistent(reloaded, "celltyping"))
+      expect_true(.cp_consistent(reloaded, "clustering"))
+
+      # Same per-cell result as the non-persisted, in-memory equivalent
+      mem <- spec$fn(.cp_map(.cp_graph2(), .cache.on.disk = FALSE))
+      expect_identical(.cp_read_cellmap(out), .cp_read_cellmap(mem))
+      expect_identical(out@density, mem@density)
+    })
+
+    test_that(paste0("T5/R3/C2: ", nm, "() on a persisted cube without a write folder stops; nothing changes"), {
+      withr::local_options(tinydenseR.cache.path = NULL)
+      cube <- .cp_cube()
+      parent <- dirname(cube@config$.cache.root)
+      md5 <- .cp_md5_dir(parent)
+      expect_error(spec$fn(cube), .cp_readonly_re, fixed = TRUE)
+      expect_identical(.cp_md5_dir(parent), md5)
+    })
+  })
+}
+
+test_that("C2: write-folder lookup order is .cache.path, @config$.cache.write.root, option", {
+  cube <- .cp_cube()
+  d_arg <- withr::local_tempdir()
+  d_cfg <- withr::local_tempdir()
+  d_opt <- withr::local_tempdir()
+  withr::local_options(tinydenseR.cache.path = d_opt)
+
+  o1 <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE)
+  expect_true(.cp_under(.cp_paths(o1, "celltyping"), d_opt))
+
+  cube2 <- cube
+  cube2@config$.cache.write.root <- d_cfg
+  o2 <- celltyping(cube2, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE)
+  expect_true(.cp_under(.cp_paths(o2, "celltyping"), d_cfg))
+
+  o3 <- celltyping(cube2, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                   .cache.path = d_arg)
+  expect_true(.cp_under(.cp_paths(o3, "celltyping"), d_arg))
+  # .cache.write.root is never set automatically
+  expect_null(o1@config$.cache.write.root)
+  expect_identical(o3@config$.cache.write.root, d_cfg)
+})
+
+test_that("R2/C2: every call creates a new run folder; earlier write folders are not modified", {
+  cube <- .cp_cube()
+  wd <- withr::local_tempdir()
+  o1 <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .name = "a",
+                   .verbose = FALSE, .cache.path = wd)
+  dir1 <- o1@config$.cache.write.dirs$path
+  md5_1 <- .cp_md5_dir(dir1)
+  o2 <- set_active_celltyping(o1, "orig", .verbose = FALSE, .cache.path = wd)
+  expect_identical(.cp_md5_dir(dir1), md5_1)
+  expect_length(o2@config$.cache.write.dirs$path, 2L)
+  expect_identical(o2@config$.cache.write.dirs$path[1], dir1)
+  dir2 <- o2@config$.cache.write.dirs$path[2]
+  expect_false(identical(dir1, dir2))
+  expect_true(.cp_under(.cp_paths(o2, "celltyping"), dir2))
+  expect_true(.cp_consistent(o1, "celltyping"))
+  expect_true(.cp_consistent(o2, "celltyping"))
+})
+
+test_that("C2: .cache.persist = TRUE keeps the write folder past the session", {
+  cube <- .cp_cube()
+  wd <- withr::local_tempdir()
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = wd, .cache.persist = TRUE)
+  rec <- o@config$.cache.write.dirs
+  expect_true(rec$persist)
+  expect_false(rec$path %in% .tdr_cleanup_env$registered_dirs)
+})
+
+test_that("C2: import_cell_annotations() keeps only the write folder it references", {
+  cube <- .cp_cube()
+  wd <- withr::local_tempdir()
+  for (vec in list(NULL, "colY")) {
+    o <- import_cell_annotations(cube, .cell.meta = .cp_cell_meta(cube),
+                                 .sample.var = "sample", .celltype.vec = vec,
+                                 .verbose = FALSE, .cache.path = wd)
+    rec <- o@config$.cache.write.dirs
+    expect_identical(nrow(rec), 1L)
+    expect_true(.cp_under(.cp_paths(o, "celltyping"), rec$path))
+    expect_true(.cp_consistent(o, "celltyping"))
+  }
+  # Two calls -> exactly two run folders left in wd
+  expect_length(list.files(wd), 2L)
+})
+
+test_that("R3/C2: a write folder inside the persisted run folder is refused", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  expect_error(
+    celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+               .cache.path = file.path(root, "mine")),
+    "is inside the persisted cache folder", fixed = TRUE
+  )
+  expect_identical(.cp_md5_dir(root), md5)
+})
+
+test_that("R3/C2: a failed write leaves no partial write folder and a clear message", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  wd <- withr::local_tempdir()
+  n <- 0L
+  real_write <- .tdr_cache_write
+  testthat::local_mocked_bindings(.tdr_cache_write = function(...) {
+    n <<- n + 1L
+    if (n == 2L) stop("disk full")
+    real_write(...)
+  })
+  expect_error(
+    celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+               .cache.path = wd),
+    "disk full\nThis object's cache is persisted and read-only", fixed = TRUE
+  )
+  expect_length(list.files(wd), 0L)
+  expect_identical(.cp_md5_dir(root), md5)
+})
+
+test_that("R1/C2: .cache.path / .cache.persist are ignored with a warning on non-persisted objects", {
+  wd <- withr::local_tempdir()
+  for (on_disk in c(TRUE, FALSE)) {
+    obj <- .cp_map(.cp_graph2(), .cache.on.disk = on_disk)
+    ref <- celltyping(obj, .cp_ct_map(obj, swap = TRUE), .name = "n",
+                      .verbose = FALSE)
+    expect_warning(
+      got <- celltyping(obj, .cp_ct_map(obj, swap = TRUE), .name = "n",
+                        .verbose = FALSE, .cache.path = wd),
+      "apply only to persisted caches", fixed = TRUE
+    )
+    expect_warning(
+      set_active_clustering(obj, "res5", .verbose = FALSE, .cache.persist = TRUE),
+      "apply only to persisted caches", fixed = TRUE
+    ) |> suppressWarnings()
+    expect_identical(got@cellmap, ref@cellmap)
+    expect_identical(got@config, ref@config)
+    expect_length(list.files(wd), 0L)
+    if (on_disk) tdr_cache_cleanup(got) |> suppressMessages()
+  }
+  obj <- .cp_map(.cp_graph2(), .cache.on.disk = FALSE)
+  expect_error(celltyping(obj, .cp_ct_map(obj), .cache.persist = NA),
+               ".cache.persist must be TRUE or FALSE.", fixed = TRUE)
+  expect_error(celltyping(obj, .cp_ct_map(obj), .cache.path = 1),
+               ".cache.path must be a single non-empty character string.",
+               fixed = TRUE)
+})
+
+# ── T6: read-only persisted folder ──────────────────────────────────────
+
+test_that("T6/R3: with a read-only persisted folder, the five functions need .cache.path and never fail with a raw permission error", {
+  skip_if_not(.cp_can_make_readonly(),
+              "file permissions cannot make a folder read-only here (Windows, or running as root)")
+  withr::local_options(tinydenseR.cache.path = NULL)
+  cube <- .cp_cube()
+  parent <- dirname(cube@config$.cache.root)
+  md5 <- .cp_md5_dir(parent)
+  .cp_set_readonly(parent, TRUE)
+  withr::defer(.cp_set_readonly(parent, FALSE))
+
+  for (nm in names(.cp_five)) {
+    spec <- .cp_five[[nm]]
+    wd <- withr::local_tempdir()
+    out <- spec$fn(cube, .cache.path = wd)
+    expect_true(.cp_under(.cp_paths(out, spec$slot), wd), label = nm)
+    expect_true(.cp_consistent(out, spec$slot), label = nm)
+
+    expect_error(spec$fn(cube), .cp_readonly_re, fixed = TRUE)
+    # Pointing the write folder at the read-only cube folder (or below it)
+    expect_error(spec$fn(cube, .cache.path = parent),
+                 paste0("Cannot write to the write folder '", parent, "'"),
+                 fixed = TRUE)
+    expect_error(spec$fn(cube, .cache.path = file.path(parent, "new")),
+                 "Cannot create the write folder", fixed = TRUE)
+  }
+  expect_identical(.cp_md5_dir(parent), md5)
+})
+
+# ── T7: two analysts share one saved cube ───────────────────────────────
+
+test_that("T7/R2: two analysts loading the same saved cube each read their own labels", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  saved <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(cube, saved)
+
+  d1 <- withr::local_tempdir()
+  d2 <- withr::local_tempdir()
+  a1 <- readRDS(saved)
+  a2 <- readRDS(saved)
+  a1 <- celltyping(a1, .cp_ct_map(a1, swap = TRUE), .name = "a1",
+                   .verbose = FALSE, .cache.path = d1)
+  cls <- levels(a2@landmark.annot$clustering$ids)
+  a2 <- celltyping(a2, list(Only = cls), .name = "a2", .verbose = FALSE,
+                   .cache.path = d2)
+
+  expect_true(.cp_under(.cp_paths(a1, "celltyping"), d1))
+  expect_true(.cp_under(.cp_paths(a2, "celltyping"), d2))
+  r1 <- unique(unlist(.tdr_get_map_slot_all(a1, "celltyping")))
+  r2 <- unique(unlist(.tdr_get_map_slot_all(a2, "celltyping")))
+  expect_true(all(r1 %in% c("TypeA", "TypeB", "..low.confidence..")))
+  expect_true(all(r2 %in% c("Only", "..low.confidence..")))
+  expect_true(.cp_consistent(a1, "celltyping"))
+  expect_true(.cp_consistent(a2, "celltyping"))
+  expect_false(identical(.tdr_get_map_slot_all(a1, "celltyping"),
+                         .tdr_get_map_slot_all(a2, "celltyping")))
+
+  expect_identical(.cp_md5_dir(root), md5)
+  fresh <- readRDS(saved)
+  expect_identical(.cp_read_cellmap(fresh), .cp_read_cellmap(cube))
+})
+
+# ── T3: survives the session (real separate R processes) ────────────────
+
+test_that("T3/C1: a persisted cube survives the building session and reads back identically", {
+  skip_on_cran()
+  d <- withr::local_tempdir()
+  cube_file <- file.path(d, "cube.rds")
+  hash_file <- file.path(d, "hashes.rds")
+
+  .cp_rscript(sprintf('
+    cache <- file.path(%1$s, "cache")
+    obj <- get.map(.cp_build_graph(cells_dir = %1$s), .verbose = FALSE,
+                   .seed = 42, .cache.persist = TRUE, .cache.path = cache)
+    saveRDS(obj, %2$s)
+    slots <- c("clustering", "nearest.lm", "fuzzy.graphs")
+    h <- lapply(stats::setNames(slots, slots), function(s) {
+      vapply(names(obj@cells), function(sn) {
+        rlang::hash(get.cellmap(obj, .slot = s, .sample = sn))
+      }, character(1))
+    })
+    saveRDS(h, %3$s)
+  ', deparse(d), deparse(cube_file), deparse(hash_file)))
+
+  out <- .cp_rscript(sprintf('
+    obj <- readRDS(%1$s)
+    tdr_cache_validate(obj)
+    slots <- c("clustering", "nearest.lm", "fuzzy.graphs")
+    h <- lapply(stats::setNames(slots, slots), function(s) {
+      vapply(names(obj@cells), function(sn) {
+        rlang::hash(get.cellmap(obj, .slot = s, .sample = sn))
+      }, character(1))
+    })
+    stopifnot(identical(h, readRDS(%2$s)))
+    cat("ROOT=", obj@config$.cache.root, "\\n", sep = "")
+    cat("SESSION2_OK\\n")
+  ', deparse(cube_file), deparse(hash_file)))
+
+  expect_true("SESSION2_OK" %in% out)
+  expect_true(any(grepl("^Cache OK: 12 file\\(s\\) verified", out)))
+  root <- sub("^ROOT=", "", grep("^ROOT=", out, value = TRUE))
+  # Still there after both child sessions have ended
+  expect_true(dir.exists(root))
+  h <- readRDS(hash_file)
+  expect_length(unlist(h), 12L)
+})
+
+# ── T10: dispatch through Seurat / SCE / SE ─────────────────────────────
+
+.cp_containers <- function() {
+  out <- list()
+  if (requireNamespace("SeuratObject", quietly = TRUE)) {
+    counts <- Matrix::sparseMatrix(
+      i = 1:3, j = 1:3, x = 1, dims = c(3, 3),
+      dimnames = list(paste0("gene", 1:3), paste0("cell", 1:3))
+    )
+    out$Seurat <- suppressWarnings(SeuratObject::CreateSeuratObject(counts = counts))
+  }
+  if (requireNamespace("SingleCellExperiment", quietly = TRUE)) {
+    out$SingleCellExperiment <- SingleCellExperiment::SingleCellExperiment(
+      assays = list(counts = matrix(1, nrow = 3, ncol = 3))
+    )
+  }
+  if (requireNamespace("SummarizedExperiment", quietly = TRUE)) {
+    out$SummarizedExperiment <- SummarizedExperiment::SummarizedExperiment(
+      assays = list(counts = matrix(1, nrow = 3, ncol = 3))
+    )
+  }
+  out
+}
+
+for (cls in c("Seurat", "SingleCellExperiment", "SummarizedExperiment")) {
+  local({
+    cls <- cls
+    test_that(paste0("T10/C2: the five functions are write-once through the ", cls, " wrapper"), {
+      pkg <- switch(cls, Seurat = "SeuratObject", cls)
+      skip_if_not_installed(pkg)
+      withr::local_options(tinydenseR.cache.path = NULL)
+      cube <- .cp_cube()
+      root <- cube@config$.cache.root
+      md5 <- .cp_md5_dir(root)
+      container <- SetTDR(.cp_containers()[[cls]], cube)
+      expect_s4_class(container, cls)
+
+      for (nm in names(.cp_five)) {
+        spec <- .cp_five[[nm]]
+        wd <- withr::local_tempdir()
+        res <- suppressWarnings(spec$fn(container, .cache.path = wd))
+        expect_true(inherits(res, cls), label = paste(cls, nm))
+        out <- GetTDR(res)
+        expect_true(.cp_under(.cp_paths(out, spec$slot), wd), label = paste(cls, nm))
+        expect_true(.cp_consistent(out, spec$slot), label = paste(cls, nm))
+        expect_error(suppressWarnings(spec$fn(container)), .cp_readonly_re,
+                     fixed = TRUE)
+      }
+      expect_identical(.cp_md5_dir(root), md5)
+      expect_identical(.cp_read_cellmap(GetTDR(container)), .cp_read_cellmap(cube))
+    })
+  })
+}
+
+# ── T11: get.subset() on a persisted cube ───────────────────────────────
+
+test_that("T11/R2: get.subset() on a persisted cube works and the child cache is its own", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  first_cluster <- levels(cube@landmark.annot$clustering$ids)[1]
+
+  child <- get.subset(cube, .id = first_cluster, .id.from = "clustering",
+                      .verbose = FALSE)
+  expect_null(child@config$.cache.root)
+  expect_null(child@config$.cache.persist)
+  expect_null(child@config$.cache.write.dirs)
+
+  child <- child |>
+    get.landmarks(.verbose = FALSE, .seed = 42) |>
+    get.graph(.k = 5, .scale = FALSE, .verbose = FALSE, .seed = 42) |>
+    get.map(.verbose = FALSE, .seed = 42)
+  expect_false(identical(child@config$.cache.root, root))
+  expect_false(startsWith(child@config$.cache.root, paste0(root, "/")))
+  expect_null(child@config$.cache.persist)
+  expect_true(child@config$.cache.root %in% .tdr_cleanup_env$registered_dirs)
+
+  child <- suppressWarnings(recluster(child, .cl.resolution.parameter = 5,
+                                      .verbose = FALSE))
+  expect_true(.cp_consistent(child, "clustering"))
+  expect_identical(.cp_md5_dir(root), md5)
+  tdr_cache_cleanup(child) |> suppressMessages()
+})

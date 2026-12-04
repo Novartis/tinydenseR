@@ -17,6 +17,7 @@ get.map(x, ...)
   .label.confidence = 0.5,
   .cache.on.disk = TRUE,
   .cache.path = NULL,
+  .cache.persist = FALSE,
   ...
 )
 }
@@ -59,17 +60,24 @@ cleanup would otherwise invalidate the \code{@cellmap} slot.  The directory
 is created if it does not exist.  Ignored when \code{.cache.on.disk = FALSE}.
 
 Cache files are stored under the system temporary directory
-(\code{tempdir()}) and are automatically removed when the R session
-ends via a registered finalizer.  This means the cache is
-\strong{ephemeral} and never persists across R sessions.  There are
-no implications for reproducibility since the cache only stores
-intermediate results that are recomputed deterministically.
+(\code{tempdir()}), or under \code{.cache.path} when given, and are
+automatically removed when the R session ends via a registered
+finalizer.  This means the cache is \strong{ephemeral} and never
+persists across R sessions, unless \code{.cache.persist = TRUE}.
+There are no implications for reproducibility since the cache only
+stores intermediate results that are recomputed deterministically.
 
 Override the cache root by setting \code{.cache.path} to a
 user-controlled directory (e.g.\ a project-level path on shared
 storage).  This is useful on HPC systems where session suspension
 or cleanup can delete the system \code{tempdir()}, rendering the
 \code{@cellmap} slot unusable.}
+
+\item{.cache.persist}{Logical (default \code{FALSE}).  If \code{TRUE},
+the on-disk cache outlives the R session and is \strong{write-once};
+see the "Persisted cache" section.  Requires \code{.cache.path} and
+\code{.cache.on.disk = TRUE}.  The setting is stored in
+\code{@config$.cache.persist}.}
 }
 \value{
 Updated \code{.tdr.obj} with \code{@density} containing:
@@ -157,6 +165,29 @@ neighborhood is enriched in that sample. The \code{raw} matrix stores the pre-no
 sums, enabling users to explore alternative normalizations. This forms the basis for
 differential density testing in \code{get.lm}.
 }
+\section{Persisted cache}{
+
+By default the on-disk cache lives only as long as the R session that
+built it.  To save an analysis-ready object with \code{saveRDS()} and let
+others load it later (e.g.\ a shared trial folder), map with
+\code{get.map(.cache.persist = TRUE, .cache.path = <folder>)}.  The run
+folder \code{<folder>/run_<timestamp>_<key>/} is then not deleted at
+session end, and the cache is \strong{write-once}: no tinydenseR
+function modifies or deletes its files, so every copy of the saved
+object keeps reading the labels it was saved with.  The folder can be
+made read-only for analysts.
+
+Functions that re-derive cell-level labels (\code{\link{celltyping}},
+\code{\link{set_active_celltyping}}, \code{\link{import_cell_annotations}},
+\code{\link{recluster}}, \code{\link{set_active_clustering}}) write the
+new files into a new run folder under a \emph{write folder}: their
+\code{.cache.path} argument, else \code{@config$.cache.write.root}, else
+\code{getOption("tinydenseR.cache.path")}; otherwise they stop.  Only the
+rewritten slot points to the write folder.  Write folders are deleted at
+session end unless \code{.cache.persist = TRUE} is passed to that
+function.
+}
+
 \examples{
 \dontrun{
 # Complete workflow with mapping

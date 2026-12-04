@@ -13,7 +13,14 @@
 
 set_active_celltyping(x, ...)
 
-\method{set_active_celltyping}{TDRObj}(x, .column.name, .verbose = TRUE, ...)
+\method{set_active_celltyping}{TDRObj}(
+  x,
+  .column.name,
+  .verbose = TRUE,
+  .cache.path = NULL,
+  .cache.persist = FALSE,
+  ...
+)
 }
 \arguments{
 \item{x}{A \code{\linkS4class{TDRObj}}, Seurat, SingleCellExperiment, or HDF5AnnData
@@ -24,6 +31,24 @@ set_active_celltyping(x, ...)
 \item{.column.name}{Character: name of the stored celltyping solution to activate.}
 
 \item{.verbose}{Logical (default TRUE).}
+
+\item{.cache.path}{Character scalar or \code{NULL} (default).  Only used
+when the object's on-disk cache is persisted
+(\code{get.map(.cache.persist = TRUE)}): a persisted cache is
+write-once, so the re-derived cell-level labels are written to a new
+run folder under this \emph{write folder} instead of replacing the
+persisted files.  If \code{NULL}, \code{x@config$.cache.write.root}
+and then \code{getOption("tinydenseR.cache.path")} are used; if none
+is set, the function stops.  Ignored, with a warning, for objects
+whose cache is not persisted.}
+
+\item{.cache.persist}{Logical (default \code{FALSE}).  Only used with a
+persisted cache: if \code{TRUE}, the new run folder in the write
+folder is kept after the R session ends (and is never deleted by
+\code{\link{tdr_cache_cleanup}}); if \code{FALSE}, it is deleted when
+the session ends.  Ignored, with a warning, for objects whose cache is
+not persisted.  See the "Persisted cache" section of
+\code{\link{get.map}}.}
 }
 \value{
 Updated object with the selected celltyping as active \code{$ids}.

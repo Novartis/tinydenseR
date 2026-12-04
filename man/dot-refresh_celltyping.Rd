@@ -4,13 +4,20 @@
 \alias{.refresh_celltyping}
 \title{Refresh all celltyping-dependent slots}
 \usage{
-.refresh_celltyping(.tdr.obj, .verbose = FALSE)
+.refresh_celltyping(
+  .tdr.obj,
+  .verbose = FALSE,
+  .cache.path = NULL,
+  .cache.persist = FALSE
+)
 }
 \arguments{
 \item{.tdr.obj}{A TDRObj with \code{@landmark.annot$celltyping$ids}
 already set to the new values.}
 
 \item{.verbose}{Logical; print progress messages.}
+
+\item{.cache.path, .cache.persist}{Passed to \code{.relabel_cellmap()}.}
 }
 \value{
 The modified \code{.tdr.obj}.

@@ -4,7 +4,13 @@
 \alias{.relabel_cellmap}
 \title{Re-derive cell-level annotation IDs from fuzzy graph + landmark labels}
 \usage{
-.relabel_cellmap(.tdr.obj, .annot.type = "celltyping", .verbose = FALSE)
+.relabel_cellmap(
+  .tdr.obj,
+  .annot.type = "celltyping",
+  .verbose = FALSE,
+  .cache.path = NULL,
+  .cache.persist = FALSE
+)
 }
 \arguments{
 \item{.tdr.obj}{A TDRObj where \code{get.map()} has already been run.}
@@ -13,6 +19,13 @@
 \code{"clustering"}.}
 
 \item{.verbose}{Logical; print progress messages.}
+
+\item{.cache.path}{Character scalar or \code{NULL}: write folder for a
+persisted cache (see \code{.tdr_cache_resolve_write_root()}).  Ignored
+unless \code{@config$.cache.persist} is \code{TRUE}.}
+
+\item{.cache.persist}{Logical: if \code{TRUE}, the new write run folder
+is not registered for deletion at session end.}
 }
 \value{
 The modified \code{.tdr.obj}.

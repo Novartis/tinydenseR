@@ -671,17 +671,23 @@ get.graph.TDRObj <-
 #'   is created if it does not exist.  Ignored when \code{.cache.on.disk = FALSE}.
 #'
 #'   Cache files are stored under the system temporary directory
-#'   (\code{tempdir()}) and are automatically removed when the R session
-#'   ends via a registered finalizer.  This means the cache is
-#'   \strong{ephemeral} and never persists across R sessions.  There are
-#'   no implications for reproducibility since the cache only stores
-#'   intermediate results that are recomputed deterministically.
+#'   (\code{tempdir()}), or under \code{.cache.path} when given, and are
+#'   automatically removed when the R session ends via a registered
+#'   finalizer.  This means the cache is \strong{ephemeral} and never
+#'   persists across R sessions, unless \code{.cache.persist = TRUE}.
+#'   There are no implications for reproducibility since the cache only
+#'   stores intermediate results that are recomputed deterministically.
 #'
 #'   Override the cache root by setting \code{.cache.path} to a
 #'   user-controlled directory (e.g.\ a project-level path on shared
 #'   storage).  This is useful on HPC systems where session suspension
 #'   or cleanup can delete the system \code{tempdir()}, rendering the
 #'   \code{@cellmap} slot unusable.
+#' @param .cache.persist Logical (default \code{FALSE}).  If \code{TRUE},
+#'   the on-disk cache outlives the R session and is \strong{write-once};
+#'   see the "Persisted cache" section.  Requires \code{.cache.path} and
+#'   \code{.cache.on.disk = TRUE}.  The setting is stored in
+#'   \code{@config$.cache.persist}.
 #'   
 #' @return Updated \code{.tdr.obj} with \code{@density} containing:
 #'   \itemize{
@@ -758,6 +764,27 @@ get.graph.TDRObj <-
 #' sums, enabling users to explore alternative normalizations. This forms the basis for
 #' differential density testing in \code{get.lm}.
 #' 
+#' @section Persisted cache:
+#' By default the on-disk cache lives only as long as the R session that
+#' built it.  To save an analysis-ready object with \code{saveRDS()} and let
+#' others load it later (e.g.\ a shared trial folder), map with
+#' \code{get.map(.cache.persist = TRUE, .cache.path = <folder>)}.  The run
+#' folder \code{<folder>/run_<timestamp>_<key>/} is then not deleted at
+#' session end, and the cache is \strong{write-once}: no tinydenseR
+#' function modifies or deletes its files, so every copy of the saved
+#' object keeps reading the labels it was saved with.  The folder can be
+#' made read-only for analysts.
+#'
+#' Functions that re-derive cell-level labels (\code{\link{celltyping}},
+#' \code{\link{set_active_celltyping}}, \code{\link{import_cell_annotations}},
+#' \code{\link{recluster}}, \code{\link{set_active_clustering}}) write the
+#' new files into a new run folder under a \emph{write folder}: their
+#' \code{.cache.path} argument, else \code{@config$.cache.write.root}, else
+#' \code{getOption("tinydenseR.cache.path")}; otherwise they stop.  Only the
+#' rewritten slot points to the write folder.  Write folders are deleted at
+#' session end unless \code{.cache.persist = TRUE} is passed to that
+#' function.
+#' 
 #' @seealso \code{\link{get.graph}}, \code{\link{get.lm}}, \code{\link{celltyping}}
 #' 
 #' @examples
@@ -791,6 +818,7 @@ get.map.TDRObj <-
            .label.confidence = 0.5,
            .cache.on.disk = TRUE,
            .cache.path = NULL,
+           .cache.persist = FALSE,
            ...){
     .tdr.obj <- x
 
@@ -798,6 +826,21 @@ get.map.TDRObj <-
     withr::local_preserve_seed()
 
     .tdr_validate_label_confidence(.label.confidence)
+    
+    if (!is.logical(.cache.persist) || length(.cache.persist) != 1L ||
+        is.na(.cache.persist)) {
+      stop(".cache.persist must be TRUE or FALSE.")
+    }
+    if (isTRUE(.cache.persist)) {
+      if (!isTRUE(.cache.on.disk)) {
+        stop(".cache.persist = TRUE requires .cache.on.disk = TRUE: ",
+             "a persisted cache lives on disk.")
+      }
+      if (is.null(.cache.path)) {
+        stop(".cache.persist = TRUE requires .cache.path: a folder that ",
+             "outlives the R session (not tempdir()).")
+      }
+    }
     
     # R CMD check appeasement for non-standard evaluation in dplyr and collapse
     ref.idx <- N <- cell.pop <- id <- value <- ri <- i <- j <- landmark <- cell <- label <- x <- confidence <-
@@ -893,12 +936,32 @@ get.map.TDRObj <-
       }
       .run_key <- .tdr_make_run_key()
       .run_cache_dir <- file.path(.cache_root, .run_key)
-      dir.create(.run_cache_dir, recursive = TRUE, showWarnings = FALSE)
+      if (isTRUE(x = .cache.persist)) {
+        # Persisted: never reuse an existing folder (atomic creation)
+        if (file.access(.cache_root, mode = 2L) != 0L) {
+          stop("Cannot write to .cache.path '", .cache_root, "'.")
+        }
+        if (!isTRUE(dir.create(.run_cache_dir, showWarnings = FALSE))) {
+          .run_cache_dir <- .tdr_cache_new_run_dir(.cache_root)
+          if (is.null(.run_cache_dir)) {
+            stop("Cannot create a new run folder under .cache.path '",
+                 .cache_root, "'.")
+          }
+        }
+        .map_done <- FALSE
+        on.exit(if (!.map_done) unlink(.run_cache_dir, recursive = TRUE),
+                add = TRUE)
+      } else {
+        dir.create(.run_cache_dir, recursive = TRUE, showWarnings = FALSE)
+      }
       .tdr_cache_sweep_orphans(.run_cache_dir)
-      .tdr_cache_register_cleanup(.run_cache_dir)
+      if (!isTRUE(x = .cache.persist)) {
+        .tdr_cache_register_cleanup(.run_cache_dir)
+      }
       
       if (isTRUE(x = .verbose)) {
-        message("-> On-disk caching enabled: ", .run_cache_dir)
+        message("-> On-disk caching enabled: ", .run_cache_dir,
+                if (isTRUE(x = .cache.persist)) " (persisted, write-once)")
       }
     }
     
@@ -1371,6 +1434,11 @@ get.map.TDRObj <-
       .tdr.obj@cellmap$fuzzy.graphs    <- cell.fg
     }
     
+    # Persistence state belongs to the run just built; a re-map without
+    # .cache.persist yields a non-persisted object.
+    .tdr.obj@config$.cache.write.dirs <- NULL
+    .tdr.obj@config$.cache.persist <- if (isTRUE(x = .cache.persist)) TRUE
+    
     # ── Compute cell.count / cell.perc from streaming counts ──
     .tdr.obj@density$composition$clustering$cell.count <-
       lapply(X = res, FUN = `[[`, "cl.count") |>
@@ -1423,6 +1491,8 @@ get.map.TDRObj <-
     }
     
     .tdr.obj@density$ignored <- NULL
+    
+    if (isTRUE(x = .cache.persist)) .map_done <- TRUE
     
     return(.tdr.obj)
     
@@ -1552,9 +1622,11 @@ lm.cluster.TDRObj <-
 #' @param .tdr.obj A TDRObj with \code{@landmark.annot$clustering$ids}
 #'   already set to the new values.
 #' @param .verbose Logical; print progress messages.
+#' @param .cache.path,.cache.persist Passed to \code{.relabel_cellmap()}.
 #' @return The modified \code{.tdr.obj}.
 #' @keywords internal
-.refresh_clustering <- function(.tdr.obj, .verbose = FALSE) {
+.refresh_clustering <- function(.tdr.obj, .verbose = FALSE,
+                                .cache.path = NULL, .cache.persist = FALSE) {
   
   # --- Cell-level IDs & composition (only if get.map() has run) ---
   if (!is.null(.tdr.obj@density$norm)) {
@@ -1563,7 +1635,9 @@ lm.cluster.TDRObj <-
       message("-> get.map() results detected; refreshing cell-level cluster IDs and composition...")
     }
     
-    .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "clustering", .verbose = .verbose)
+    .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "clustering", .verbose = .verbose,
+                                 .cache.path = .cache.path,
+                                 .cache.persist = .cache.persist)
     .tdr.obj <- .recompute_composition(.tdr.obj, .annot.type = "clustering")
     
     if (isTRUE(.verbose)) {
@@ -1605,6 +1679,7 @@ lm.cluster.TDRObj <-
 #'   \code{paste0("leiden.res.", .cl.resolution.parameter)}). Cannot be \code{"ids"}.
 #' @param .seed Integer for reproducibility (default 123).
 #' @param .verbose Logical (default TRUE).
+#' @inheritParams celltyping
 #' @param ... Additional arguments passed to methods.
 #' @return Updated object with new active clustering and refreshed downstream slots.
 #' @export
@@ -1620,7 +1695,11 @@ recluster.TDRObj <-
            .column.name = NULL,
            .seed = 123,
            .verbose = TRUE,
+           .cache.path = NULL,
+           .cache.persist = FALSE,
            ...) {
+    
+    wargs <- .tdr_cache_check_write_args(x, .cache.path, .cache.persist)
     
     .tdr.obj <- lm.cluster.TDRObj(
       x,
@@ -1632,7 +1711,9 @@ recluster.TDRObj <-
       .column.name = .column.name
     )
     
-    .tdr.obj <- .refresh_clustering(.tdr.obj, .verbose = .verbose)
+    .tdr.obj <- .refresh_clustering(.tdr.obj, .verbose = .verbose,
+                                    .cache.path = wargs$path,
+                                    .cache.persist = wargs$persist)
     
     return(.tdr.obj)
   }
@@ -1646,6 +1727,7 @@ recluster.TDRObj <-
 #'   (anndataR) object.
 #' @param .column.name Character: name of the stored clustering solution to activate.
 #' @param .verbose Logical (default TRUE).
+#' @inheritParams celltyping
 #' @param ... Additional arguments passed to methods.
 #' @return Updated object with the selected clustering as active \code{$ids}.
 #' @export
@@ -1657,8 +1739,12 @@ set_active_clustering.TDRObj <-
   function(x,
            .column.name,
            .verbose = TRUE,
+           .cache.path = NULL,
+           .cache.persist = FALSE,
            ...) {
     .tdr.obj <- x
+    
+    wargs <- .tdr_cache_check_write_args(.tdr.obj, .cache.path, .cache.persist)
     
     if (.column.name == "ids") {
       stop("'.column.name' cannot be 'ids'. Specify a named solution.")
@@ -1672,7 +1758,9 @@ set_active_clustering.TDRObj <-
     }
     
     .tdr.obj@landmark.annot$clustering$ids <- stored
-    .tdr.obj <- .refresh_clustering(.tdr.obj, .verbose = .verbose)
+    .tdr.obj <- .refresh_clustering(.tdr.obj, .verbose = .verbose,
+                                    .cache.path = wargs$path,
+                                    .cache.persist = wargs$persist)
     
     return(.tdr.obj)
   }

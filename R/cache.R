@@ -17,10 +17,17 @@
 # ──────────────────────────────────────────────────────────────────────
 # Internal on-disk caching helpers for large get.map() slots
 #
-# Cache files are written to the system temporary directory and are
-# intended to be ephemeral — they exist only for the duration of the
-# current R session.  An explicit cleanup finalizer ensures the cache
-# is removed when the session ends (see .tdr_cache_register_cleanup).
+# By default, cache files are written to the system temporary directory
+# (or to .cache.path) and are ephemeral — they exist only for the
+# duration of the current R session.  An explicit cleanup finalizer
+# ensures the cache is removed when the session ends (see
+# .tdr_cache_register_cleanup).
+#
+# With get.map(.cache.persist = TRUE) the run folder is NOT registered
+# for deletion and the cache becomes write-once: no file a path string
+# may reference is modified or deleted.  Functions that re-derive
+# per-cell labels write new files into a new run folder under a write
+# folder instead (see .relabel_cellmap and .tdr_cache_resolve_write_root).
 # ──────────────────────────────────────────────────────────────────────
 
 # Current schema version — bump when cache format changes
@@ -111,6 +118,177 @@
          paste0(sprintf("%02x", sample.int(256, 4) - 1L), collapse = ""))
 }
 
+#' Create a new, uniquely named run folder without touching the caller's RNG
+#'
+#' The folder is created with a single non-recursive \code{dir.create()},
+#' which fails if the folder already exists, so two processes writing
+#' under the same root never share a run folder.  The random part of the
+#' key is drawn from a seed derived from the process id and the clock,
+#' inside \code{withr::with_seed()}, so the caller's RNG stream is left
+#' untouched and two sessions with the same seed still get different keys.
+#'
+#' @param root Existing directory under which to create the run folder.
+#' @return The path of the new run folder, or \code{NULL} if it could not
+#'   be created (e.g. the root is not writable).
+#' @keywords internal
+.tdr_cache_new_run_dir <- function(root) {
+  for (attempt in seq_len(100L)) {
+    seed <- (as.numeric(Sys.getpid()) * 7919 +
+               as.numeric(Sys.time()) * 1e6 + attempt) %%
+      (.Machine$integer.max - 1)
+    hex <- withr::with_seed(
+      seed = as.integer(seed),
+      paste0(sprintf("%02x", sample.int(256, 4) - 1L), collapse = "")
+    )
+    key <- paste0("run_", format(Sys.time(), "%Y%m%d_%H%M%S"), "_", hex)
+    run_dir <- file.path(root, key)
+    if (isTRUE(dir.create(run_dir, showWarnings = FALSE))) return(run_dir)
+    # Failed for a reason other than a name collision: give up
+    if (!dir.exists(run_dir)) return(NULL)
+  }
+  NULL
+}
+
+# Message used whenever a persisted object has no usable write folder.
+.tdr_cache_readonly_msg <- function() {
+  paste0(
+    "This object's cache is persisted and read-only; give .cache.path.\n",
+    "Its per-cell files are never modified. Pass .cache.path = <a folder you ",
+    "can write to>; or set x@config$.cache.write.root, or ",
+    "options(tinydenseR.cache.path = ...). New per-cell labels are written ",
+    "to a new run folder there."
+  )
+}
+
+#' Resolve the write folder for a persisted cache
+#'
+#' Order: \code{.cache.path}, \code{@config$.cache.write.root},
+#' \code{getOption("tinydenseR.cache.path")}; otherwise stop.
+#'
+#' @param .tdr.obj A TDRObj with a persisted cache.
+#' @param .cache.path Character scalar or \code{NULL}.
+#' @return Character scalar: the write folder (not yet validated).
+#' @keywords internal
+.tdr_cache_resolve_write_root <- function(.tdr.obj, .cache.path = NULL) {
+  candidates <- list(.cache.path,
+                     .tdr.obj@config$.cache.write.root,
+                     getOption("tinydenseR.cache.path"))
+  for (cand in candidates) {
+    if (!is.null(cand)) return(cand)
+  }
+  stop(.tdr_cache_readonly_msg(), call. = FALSE)
+}
+
+#' Validate a write folder and create a new run folder in it
+#'
+#' @param write_root Character scalar: the write folder.
+#' @param persisted_root The persisted run folder (\code{@config$.cache.root});
+#'   the write folder may not be inside it.
+#' @return The path of the new run folder.
+#' @keywords internal
+.tdr_cache_prepare_write_dir <- function(write_root, persisted_root) {
+  if (!is.character(write_root) || length(write_root) != 1L ||
+      is.na(write_root) || !nzchar(write_root)) {
+    stop(".cache.path must be a single non-empty character string.",
+         call. = FALSE)
+  }
+  if (!dir.exists(write_root)) {
+    suppressWarnings(dir.create(write_root, recursive = TRUE,
+                                showWarnings = FALSE))
+  }
+  if (!dir.exists(write_root)) {
+    stop("Cannot create the write folder '", write_root, "'.\n",
+         .tdr_cache_readonly_msg(), call. = FALSE)
+  }
+  write_root <- normalizePath(write_root, winslash = "/", mustWork = TRUE)
+  if (!is.null(persisted_root)) {
+    pr <- normalizePath(persisted_root, winslash = "/", mustWork = FALSE)
+    if (identical(write_root, pr) || startsWith(write_root, paste0(pr, "/"))) {
+      stop("The write folder '", write_root, "' is inside the persisted ",
+           "cache folder '", pr, "'.\n", .tdr_cache_readonly_msg(),
+           call. = FALSE)
+    }
+  }
+  run_dir <- if (file.access(write_root, mode = 2L) == 0L) {
+    .tdr_cache_new_run_dir(write_root)
+  }
+  if (is.null(run_dir)) {
+    stop("Cannot write to the write folder '", write_root, "'.\n",
+         .tdr_cache_readonly_msg(), call. = FALSE)
+  }
+  run_dir
+}
+
+#' Check the .cache.path / .cache.persist arguments of the relabelling functions
+#'
+#' Used by \code{celltyping()}, \code{set_active_celltyping()},
+#' \code{import_cell_annotations()}, \code{recluster()} and
+#' \code{set_active_clustering()}.  For objects whose cache is not
+#' persisted, the arguments are ignored with a warning.
+#'
+#' @param .tdr.obj A TDRObj.
+#' @param .cache.path Character scalar or \code{NULL}.
+#' @param .cache.persist Logical scalar.
+#' @return A list with \code{path} and \code{persist} to pass on.
+#' @keywords internal
+.tdr_cache_check_write_args <- function(.tdr.obj, .cache.path, .cache.persist) {
+  if (!is.logical(.cache.persist) || length(.cache.persist) != 1L ||
+      is.na(.cache.persist)) {
+    stop(".cache.persist must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!is.null(.cache.path) &&
+      (!is.character(.cache.path) || length(.cache.path) != 1L ||
+       is.na(.cache.path) || !nzchar(.cache.path))) {
+    stop(".cache.path must be a single non-empty character string.",
+         call. = FALSE)
+  }
+  if (!isTRUE(.tdr.obj@config$.cache.persist) &&
+      (!is.null(.cache.path) || isTRUE(.cache.persist))) {
+    warning(".cache.path and .cache.persist apply only to persisted caches ",
+            "(get.map(.cache.persist = TRUE)); ignored for this object.",
+            call. = FALSE)
+    return(list(path = NULL, persist = FALSE))
+  }
+  list(path = .cache.path, persist = .cache.persist)
+}
+
+# All on-disk path strings of an object, as a plain character vector.
+.tdr_cache_all_paths <- function(.tdr.obj) {
+  lsts <- list(.tdr.obj@cellmap$clustering$ids,
+               .tdr.obj@cellmap$celltyping$ids,
+               .tdr.obj@cellmap$nearest.lm,
+               .tdr.obj@cellmap$fuzzy.graphs)
+  unlist(lapply(lsts, function(lst) {
+    vapply(Filter(function(v) {
+      is.character(v) && length(v) == 1L && !is.null(attr(v, "schema_v"))
+    }, lst), as.character, character(1))
+  }), use.names = FALSE)
+}
+
+#' Delete write folders that the object no longer references
+#'
+#' Only for folders created inside the current call (e.g. intermediate
+#' steps of \code{import_cell_annotations()}), which no other object can
+#' reference.
+#'
+#' @param .tdr.obj A TDRObj.
+#' @param dirs Character vector of write run folders to consider.
+#' @return The modified \code{.tdr.obj}.
+#' @keywords internal
+.tdr_cache_prune_write_dirs <- function(.tdr.obj, dirs) {
+  if (length(dirs) == 0L) return(.tdr.obj)
+  paths <- .tdr_cache_all_paths(.tdr.obj)
+  for (d in dirs) {
+    if (any(startsWith(paths, paste0(d, "/")))) next
+    unlink(d, recursive = TRUE)
+    .tdr_cache_deregister(d)
+    rec <- .tdr.obj@config$.cache.write.dirs
+    rec <- rec[rec$path != d, , drop = FALSE]
+    .tdr.obj@config$.cache.write.dirs <- if (nrow(rec) > 0L) rec else NULL
+  }
+  .tdr.obj
+}
+
 #' Write one cached slot to disk (crash-safe via atomic rename)
 #'
 #' Writes \code{object} to an RDS file inside \code{cache_dir/slot_name/}
@@ -162,6 +340,36 @@
   path <- target
   attr(path, "schema_v") <- .TDR_CACHE_SCHEMA_VERSION
   attr(path, "bytes")    <- file.size(target)
+  path
+}
+
+#' Write one cached slot into a new write run folder (never overwrites)
+#'
+#' Used for persisted caches.  Refuses to replace an existing file, and
+#' turns any error or warning raised while writing into a clear message
+#' instead of a raw file-system error.
+#'
+#' @inheritParams .tdr_cache_write
+#' @return An attributed path string (see \code{.tdr_cache_write()}).
+#' @keywords internal
+.tdr_cache_write_new <- function(object, cache_dir, slot_name, sample_name) {
+  target <- file.path(cache_dir, slot_name, paste0(sample_name, ".rds"))
+  fail <- function(cnd) {
+    stop("Could not write ", slot_name, " for sample '", sample_name,
+         "' to the write folder '", dirname(cache_dir), "': ",
+         conditionMessage(cnd), "\n", .tdr_cache_readonly_msg(),
+         call. = FALSE)
+  }
+  if (file.exists(target)) {
+    fail(simpleError(paste0("file already exists: ", target)))
+  }
+  path <- tryCatch(
+    .tdr_cache_write(object = object, cache_dir = cache_dir,
+                     slot_name = slot_name, sample_name = sample_name),
+    error = fail,
+    warning = fail
+  )
+  if (!file.exists(target)) fail(simpleError("file was not created"))
   path
 }
 

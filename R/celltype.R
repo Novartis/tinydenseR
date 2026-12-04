@@ -70,6 +70,22 @@
 #'   which auto-generates \code{"manual.<timestamp>"} for Mode A or
 #'   \code{"labels.<timestamp>"} for Mode B).  Cannot be \code{"ids"},
 #'   which is reserved for the active solution.
+#' @param .cache.path Character scalar or \code{NULL} (default).  Only used
+#'   when the object's on-disk cache is persisted
+#'   (\code{get.map(.cache.persist = TRUE)}): a persisted cache is
+#'   write-once, so the re-derived cell-level labels are written to a new
+#'   run folder under this \emph{write folder} instead of replacing the
+#'   persisted files.  If \code{NULL}, \code{x@@config$.cache.write.root}
+#'   and then \code{getOption("tinydenseR.cache.path")} are used; if none
+#'   is set, the function stops.  Ignored, with a warning, for objects
+#'   whose cache is not persisted.
+#' @param .cache.persist Logical (default \code{FALSE}).  Only used with a
+#'   persisted cache: if \code{TRUE}, the new run folder in the write
+#'   folder is kept after the R session ends (and is never deleted by
+#'   \code{\link{tdr_cache_cleanup}}); if \code{FALSE}, it is deleted when
+#'   the session ends.  Ignored, with a warning, for objects whose cache is
+#'   not persisted.  See the "Persisted cache" section of
+#'   \code{\link{get.map}}.
 #' @examples
 #' \dontrun{
 #' # After clustering with get.graph()
@@ -136,10 +152,14 @@ celltyping.TDRObj <-
            .celltyping.map,
            .verbose = TRUE,
            .name = NULL,
+           .cache.path = NULL,
+           .cache.persist = FALSE,
            ...){
     .tdr.obj <- x
     
     cell.pop <- NULL
+    
+    wargs <- .tdr_cache_check_write_args(.tdr.obj, .cache.path, .cache.persist)
     
     # Default name based on mode
     if (is.null(.name)) {
@@ -171,7 +191,9 @@ celltyping.TDRObj <-
       .tdr.obj@landmark.annot$celltyping$ids
     
     # Refresh all celltyping-dependent slots (shared by both modes)
-    .tdr.obj <- .refresh_celltyping(.tdr.obj, .verbose = .verbose)
+    .tdr.obj <- .refresh_celltyping(.tdr.obj, .verbose = .verbose,
+                                    .cache.path = wargs$path,
+                                    .cache.persist = wargs$persist)
     
     return(.tdr.obj)
     
@@ -373,9 +395,15 @@ celltyping.TDRObj <-
 #' @param .annot.type Character: \code{"celltyping"} (default) or
 #'   \code{"clustering"}.
 #' @param .verbose Logical; print progress messages.
+#' @param .cache.path Character scalar or \code{NULL}: write folder for a
+#'   persisted cache (see \code{.tdr_cache_resolve_write_root()}).  Ignored
+#'   unless \code{@config$.cache.persist} is \code{TRUE}.
+#' @param .cache.persist Logical: if \code{TRUE}, the new write run folder
+#'   is not registered for deletion at session end.
 #' @return The modified \code{.tdr.obj}.
 #' @keywords internal
-.relabel_cellmap <- function(.tdr.obj, .annot.type = "celltyping", .verbose = FALSE) {
+.relabel_cellmap <- function(.tdr.obj, .annot.type = "celltyping", .verbose = FALSE,
+                             .cache.path = NULL, .cache.persist = FALSE) {
   
   # R CMD check appeasement
   cell <- landmark <- label <- x <- confidence <- i <- j <- NULL
@@ -404,6 +432,19 @@ celltyping.TDRObj <-
     length(existing_entries) > 0L &&
     .is_path_string(existing_entries[[1]])
   cache_root <- .tdr.obj@config$.cache.root
+  
+  # Persisted cache: never rewrite its files; write into a new run folder
+  # under the write folder instead (resolved before any work is done).
+  write_dir <- NULL
+  if (is_cached && !is.null(cache_root) &&
+      isTRUE(.tdr.obj@config$.cache.persist)) {
+    write_dir <- .tdr_cache_prepare_write_dir(
+      write_root = .tdr_cache_resolve_write_root(.tdr.obj, .cache.path),
+      persisted_root = cache_root
+    )
+    write_done <- FALSE
+    on.exit(if (!write_done) unlink(write_dir, recursive = TRUE), add = TRUE)
+  }
   
   sample_names <- names(.tdr.obj@cells)
   
@@ -435,13 +476,36 @@ celltyping.TDRObj <-
     
     # Write to on-disk cache if active
     if (is_cached && !is.null(cache_root)) {
-      path_str <- .tdr_cache_write(
-        object = new_ids[[sn]],
-        cache_dir = cache_root,
-        slot_name = smap$slot,
-        sample_name = sn
-      )
+      path_str <- if (is.null(write_dir)) {
+        .tdr_cache_write(
+          object = new_ids[[sn]],
+          cache_dir = cache_root,
+          slot_name = smap$slot,
+          sample_name = sn
+        )
+      } else {
+        .tdr_cache_write_new(
+          object = new_ids[[sn]],
+          cache_dir = write_dir,
+          slot_name = smap$slot,
+          sample_name = sn
+        )
+      }
       .tdr.obj@cellmap[[smap$slot]]$ids[[sn]] <- path_str
+    }
+  }
+  
+  if (!is.null(write_dir)) {
+    write_done <- TRUE
+    if (!isTRUE(.cache.persist)) .tdr_cache_register_cleanup(write_dir)
+    .tdr.obj@config$.cache.write.dirs <- rbind(
+      .tdr.obj@config$.cache.write.dirs,
+      data.frame(path = write_dir, slot = smap$slot,
+                 persist = isTRUE(.cache.persist), stringsAsFactors = FALSE)
+    )
+    if (isTRUE(.verbose)) {
+      message("-> Persisted cache left unchanged; new ", smap$slot,
+              " files written to: ", write_dir)
     }
   }
   
@@ -587,9 +651,11 @@ celltyping.TDRObj <-
 #' @param .tdr.obj A TDRObj with \code{@landmark.annot$celltyping$ids}
 #'   already set to the new values.
 #' @param .verbose Logical; print progress messages.
+#' @param .cache.path,.cache.persist Passed to \code{.relabel_cellmap()}.
 #' @return The modified \code{.tdr.obj}.
 #' @keywords internal
-.refresh_celltyping <- function(.tdr.obj, .verbose = FALSE) {
+.refresh_celltyping <- function(.tdr.obj, .verbose = FALSE,
+                                .cache.path = NULL, .cache.persist = FALSE) {
   
   # --- Cell-level IDs & composition (only if get.map() has run) ---
   if (!is.null(.tdr.obj@density$norm)) {
@@ -598,7 +664,9 @@ celltyping.TDRObj <-
       message("-> get.map() results detected; refreshing cell-level celltype IDs and composition...")
     }
     
-    .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping", .verbose = .verbose)
+    .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping", .verbose = .verbose,
+                                 .cache.path = .cache.path,
+                                 .cache.persist = .cache.persist)
     .tdr.obj <- .recompute_composition(.tdr.obj, .annot.type = "celltyping")
     
     if (isTRUE(.verbose)) {
@@ -626,6 +694,7 @@ celltyping.TDRObj <-
 #'   (anndataR) object.
 #' @param .column.name Character: name of the stored celltyping solution to activate.
 #' @param .verbose Logical (default TRUE).
+#' @inheritParams celltyping
 #' @param ... Additional arguments passed to methods.
 #' @return Updated object with the selected celltyping as active \code{$ids}.
 #' @export
@@ -637,8 +706,12 @@ set_active_celltyping.TDRObj <-
   function(x,
            .column.name,
            .verbose = TRUE,
+           .cache.path = NULL,
+           .cache.persist = FALSE,
            ...) {
     .tdr.obj <- x
+    
+    wargs <- .tdr_cache_check_write_args(.tdr.obj, .cache.path, .cache.persist)
     
     if (.column.name == "ids") {
       stop("'.column.name' cannot be 'ids'. Specify a named solution.")
@@ -652,7 +725,9 @@ set_active_celltyping.TDRObj <-
     }
     
     .tdr.obj@landmark.annot$celltyping$ids <- stored
-    .tdr.obj <- .refresh_celltyping(.tdr.obj, .verbose = .verbose)
+    .tdr.obj <- .refresh_celltyping(.tdr.obj, .verbose = .verbose,
+                                    .cache.path = wargs$path,
+                                    .cache.persist = wargs$persist)
     
     return(.tdr.obj)
   }
@@ -702,6 +777,7 @@ set_active_celltyping.TDRObj <-
 #'   composition matrices are restored to match it.
 #' @param .verbose Logical (default \code{TRUE}).  If \code{TRUE}, prints
 #'   a message listing the imported columns.
+#' @inheritParams celltyping
 #' @param ... Additional arguments passed to methods.
 #'
 #' @return The updated object with imported celltyping solutions stored in
@@ -741,8 +817,12 @@ import_cell_annotations.TDRObj <-
            .sample.var,
            .celltype.vec = NULL,
            .verbose = TRUE,
+           .cache.path = NULL,
+           .cache.persist = FALSE,
            ...) {
     .tdr.obj <- x
+
+    wargs <- .tdr_cache_check_write_args(.tdr.obj, .cache.path, .cache.persist)
 
     # --- Validate inputs ---
     if (!inherits(.cell.meta, "data.frame")) {
@@ -820,8 +900,11 @@ import_cell_annotations.TDRObj <-
     ids_before <- .tdr.obj@landmark.annot$celltyping$ids
     cellmap_ct_before <- .tdr.obj@cellmap$celltyping
     comp_ct_before    <- .tdr.obj@density$composition$celltyping
+    write_dirs_before <- .tdr.obj@config$.cache.write.dirs$path
 
     # --- Import each column via celltyping Mode B ---
+    # With a persisted cache, the intermediate per-column write folders are
+    # session-scoped and removed below once nothing references them.
     for (col in qualifying_cols) {
       vec <- stats::setNames(
         as.character(.cell.meta[[col]]),
@@ -831,7 +914,9 @@ import_cell_annotations.TDRObj <-
         .tdr.obj,
         .celltyping.map = vec,
         .name = col,
-        .verbose = FALSE
+        .verbose = FALSE,
+        .cache.path = wargs$path,
+        .cache.persist = FALSE
       )
     }
 
@@ -840,7 +925,9 @@ import_cell_annotations.TDRObj <-
       .tdr.obj <- set_active_celltyping.TDRObj(
         .tdr.obj,
         .column.name = .celltype.vec,
-        .verbose = .verbose
+        .verbose = .verbose,
+        .cache.path = wargs$path,
+        .cache.persist = wargs$persist
       )
     } else {
       # Restore prior $ids state (even if NULL)
@@ -850,7 +937,9 @@ import_cell_annotations.TDRObj <-
       # them back in line with the restored $ids.
       if (!is.null(.tdr.obj@density$norm)) {
         if (!is.null(ids_before)) {
-          .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping")
+          .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping",
+                                       .cache.path = wargs$path,
+                                       .cache.persist = wargs$persist)
           .tdr.obj <- .recompute_composition(.tdr.obj, .annot.type = "celltyping")
         } else {
           .tdr.obj@cellmap$celltyping <- cellmap_ct_before
@@ -864,6 +953,11 @@ import_cell_annotations.TDRObj <-
                 "active $ids unchanged.")
       }
     }
+
+    .tdr.obj <- .tdr_cache_prune_write_dirs(
+      .tdr.obj,
+      setdiff(.tdr.obj@config$.cache.write.dirs$path, write_dirs_before)
+    )
 
     return(.tdr.obj)
   }
