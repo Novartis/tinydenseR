@@ -579,6 +579,12 @@ get.cellmap <- function(x, .slot, .sample) {
 #' cleaned up at session end), heavyweight checksum verification is no
 #' longer performed.  Only file existence and schema version are checked.
 #'
+#' For a persisted cache (\code{get.map(.cache.persist = TRUE)}), the size
+#' of every file is also compared with the \code{bytes} recorded when it
+#' was written.  This cheap check catches truncated, replaced or rewritten
+#' files in a shared folder (e.g.\ by an older tinydenseR version that
+#' rewrites files in place); it cannot detect a same-size modification.
+#'
 #' @param .tdr.obj A tinydenseR object.
 #' @param .verbose Logical; if \code{TRUE}, print a summary.  Default
 #'   \code{TRUE}.
@@ -605,6 +611,7 @@ tdr_cache_validate <- function(.tdr.obj,
   n_missing <- 0L
   problems  <- character(0)
   has_paths <- FALSE
+  check_size <- isTRUE(.tdr.obj@config$.cache.persist)
   
   for (slot_name in names(slot_lists)) {
     entries <- slot_lists[[slot_name]]
@@ -629,6 +636,12 @@ tdr_cache_validate <- function(.tdr.obj,
         problems <- c(problems,
                       paste0("MISSING: ", slot_name, "/", sample_name,
                              " -> ", val))
+      } else if (check_size && !is.null(attr(val, "bytes")) &&
+                 !isTRUE(file.size(val) == attr(val, "bytes"))) {
+        problems <- c(problems,
+                      paste0("SIZE MISMATCH: ", slot_name, "/", sample_name,
+                             " -> ", val, " (expected ", attr(val, "bytes"),
+                             " bytes, found ", file.size(val), ")"))
       } else {
         n_ok <- n_ok + 1L
       }
@@ -648,7 +661,8 @@ tdr_cache_validate <- function(.tdr.obj,
   }
   
   if (isTRUE(.verbose)) {
-    msg <- paste0("Cache OK: ", n_ok, " file(s) verified.")
+    msg <- paste0("Cache OK: ", n_ok, " file(s) verified",
+                  if (check_size) " (persisted cache: sizes checked)", ".")
     message(msg)
   }
   
@@ -692,10 +706,23 @@ tdr_cache_validate <- function(.tdr.obj,
 #' \code{@cellmap}.  After cleanup, the cellmap entries will be
 #' \code{NULL} and must be regenerated via \code{get.map()}.
 #'
+#' A persisted cache (\code{get.map(.cache.persist = TRUE)}) is never
+#' deleted: only the session-scoped write folders recorded in the object
+#' (created by \code{celltyping()}, \code{recluster()}, etc.\ without
+#' \code{.cache.persist = TRUE}) are removed.  The persisted run folder,
+#' write folders created with \code{.cache.persist = TRUE}, and the path
+#' strings pointing at them are left untouched.  Cell-level slots whose
+#' files were in a removed write folder are cleared (\code{NULL}): celltyping
+#' labels can be regenerated with \code{set_active_celltyping(...,
+#' .cache.path = )}, clustering labels with \code{get.map()}.
+#'
 #' @param .tdr.obj A tinydenseR object.
 #' @return Updated \code{.tdr.obj} with cache removed.
 #' @export
 tdr_cache_cleanup <- function(.tdr.obj) {
+  if (isTRUE(.tdr.obj@config$.cache.persist)) {
+    return(.tdr_cache_cleanup_persisted(.tdr.obj))
+  }
   # Derive cache root from @config$.cache.root or from path strings
   cache_root <- .tdr.obj@config$.cache.root
   if (is.null(cache_root)) {
@@ -731,6 +758,60 @@ tdr_cache_cleanup <- function(.tdr.obj) {
 }
 
 
+#' Cleanup for a persisted cache: remove session-scoped write folders only
+#'
+#' @param .tdr.obj A TDRObj with \code{@config$.cache.persist = TRUE}.
+#' @return The updated \code{.tdr.obj}.
+#' @keywords internal
+.tdr_cache_cleanup_persisted <- function(.tdr.obj) {
+  rec <- .tdr.obj@config$.cache.write.dirs
+  if (is.null(rec)) {
+    rec <- data.frame(path = character(0), slot = character(0),
+                      persist = logical(0), stringsAsFactors = FALSE)
+  }
+  removed <- rec$path[!rec$persist]
+  kept    <- rec$path[rec$persist]
+
+  for (d in removed) {
+    if (dir.exists(d)) unlink(d, recursive = TRUE)
+    .tdr_cache_deregister(d)
+  }
+
+  cleared <- character(0)
+  if (length(removed) > 0L) {
+    prefixes <- paste0(removed, "/")
+    for (sn in c("clustering", "celltyping")) {
+      ids <- .tdr.obj@cellmap[[sn]]$ids
+      hit <- vapply(ids, function(v) {
+        is.character(v) && length(v) == 1L && any(startsWith(v, prefixes))
+      }, logical(1))
+      if (any(hit)) {
+        .tdr.obj@cellmap[[sn]]$ids <- NULL
+        cleared <- c(cleared, sn)
+      }
+    }
+  }
+
+  rec <- rec[rec$persist, , drop = FALSE]
+  .tdr.obj@config$.cache.write.dirs <- if (nrow(rec) > 0L) rec else NULL
+
+  message("Persisted cache kept (write-once, never deleted by ",
+          "tdr_cache_cleanup()): ", .tdr.obj@config$.cache.root)
+  message("Removed ", length(removed), " session-scoped write folder(s)",
+          if (length(removed) > 0L) paste0(": ", paste(removed, collapse = ", ")))
+  if (length(kept) > 0L) {
+    message("Kept ", length(kept), " persisted write folder(s): ",
+            paste(kept, collapse = ", "))
+  }
+  if (length(cleared) > 0L) {
+    message("Cleared cell-level ", paste(cleared, collapse = " and "),
+            " labels stored in removed write folder(s); regenerate ",
+            "celltyping with set_active_celltyping(..., .cache.path = ) ",
+            "and clustering with get.map().")
+  }
+  .tdr.obj
+}
+
 #' Print a human-readable summary of the on-disk cache state
 #'
 #' Reports whether on-disk caching is active, the cache directory, schema
@@ -740,7 +821,11 @@ tdr_cache_cleanup <- function(.tdr.obj) {
 #' @param .tdr.obj A tinydenseR object.
 #' @return A list (invisible) with components \code{active}, \code{root},
 #'   \code{schema_v}, \code{slots} (character vector of cached slot names),
-#'   \code{n_samples}, \code{n_files}, and \code{total_bytes}.
+#'   \code{n_samples}, \code{n_files}, and \code{total_bytes}.  For a
+#'   persisted cache (\code{get.map(.cache.persist = TRUE)}), also
+#'   \code{persisted = TRUE} and \code{write_dirs}: a data frame of the
+#'   write folders recorded in the object (\code{path}, \code{slot},
+#'   \code{persist}; zero rows if none).
 #' @examples
 #' \dontrun{
 #' # After running get.map() with on-disk caching
@@ -819,7 +904,7 @@ tdr_cache_info <- function(.tdr.obj) {
           "  (", length(active_slots), " slot(s) x ", n_samples, " sample(s))")
   message("Total size:    ", fmt_size(total_bytes))
   
-  invisible(list(
+  out <- list(
     active      = TRUE,
     root        = cache_root,
     schema_v    = schema_v,
@@ -827,5 +912,23 @@ tdr_cache_info <- function(.tdr.obj) {
     n_samples   = n_samples,
     n_files     = n_files,
     total_bytes = total_bytes
-  ))
+  )
+  
+  if (isTRUE(.tdr.obj@config$.cache.persist)) {
+    wd <- .tdr.obj@config$.cache.write.dirs
+    if (is.null(wd)) {
+      wd <- data.frame(path = character(0), slot = character(0),
+                       persist = logical(0), stringsAsFactors = FALSE)
+    }
+    message("Persisted:     yes (write-once; Directory is never modified)")
+    message("Write folders: ", nrow(wd))
+    for (i in seq_len(nrow(wd))) {
+      message("  ", wd$path[i], "  [", wd$slot[i], "; ",
+              if (wd$persist[i]) "persisted" else "session-scoped", "]")
+    }
+    out$persisted  <- TRUE
+    out$write_dirs <- wd
+  }
+  
+  invisible(out)
 }

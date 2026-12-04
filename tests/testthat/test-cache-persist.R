@@ -563,3 +563,107 @@ test_that("T11/R2: get.subset() on a persisted cube works and the child cache is
   expect_identical(.cp_md5_dir(root), md5)
   tdr_cache_cleanup(child) |> suppressMessages()
 })
+
+# ── C3: cleanup never deletes a persisted cache ─────────────────────────
+
+test_that("T9/C3: tdr_cache_cleanup() on a persisted object deletes only session-scoped write folders", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  wd_s <- withr::local_tempdir()
+  wd_p <- withr::local_tempdir()
+
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .name = "s",
+                  .verbose = FALSE, .cache.path = wd_s)
+  o <- suppressWarnings(recluster(o, .cl.resolution.parameter = 20,
+                                  .verbose = FALSE, .cache.path = wd_p,
+                                  .cache.persist = TRUE))
+  rec <- o@config$.cache.write.dirs
+  session_dir <- rec$path[!rec$persist]
+  persist_dir <- rec$path[rec$persist]
+  persist_md5 <- .cp_md5_dir(persist_dir)
+
+  msgs <- testthat::capture_messages(cl <- tdr_cache_cleanup(o))
+  expect_true(any(grepl(paste0("Persisted cache kept (write-once, never deleted by ",
+                               "tdr_cache_cleanup()): ", root), msgs, fixed = TRUE)))
+  expect_true(any(grepl("Removed 1 session-scoped write folder(s)", msgs, fixed = TRUE)))
+  expect_true(any(grepl("Kept 1 persisted write folder(s)", msgs, fixed = TRUE)))
+  expect_true(any(grepl("Cleared cell-level celltyping labels", msgs, fixed = TRUE)))
+
+  expect_false(dir.exists(session_dir))
+  expect_false(session_dir %in% .tdr_cleanup_env$registered_dirs)
+  expect_identical(.cp_md5_dir(root), md5)
+  expect_identical(.cp_md5_dir(persist_dir), persist_md5)
+
+  expect_identical(cl@config$.cache.root, root)
+  expect_true(isTRUE(cl@config$.cache.persist))
+  expect_identical(cl@config$.cache.write.dirs$path, persist_dir)
+  expect_null(cl@cellmap$celltyping$ids)
+  expect_identical(cl@cellmap$clustering, o@cellmap$clustering)
+  expect_identical(cl@cellmap$nearest.lm, cube@cellmap$nearest.lm)
+  expect_identical(cl@cellmap$fuzzy.graphs, cube@cellmap$fuzzy.graphs)
+  expect_true(.cp_consistent(cl, "clustering"))
+
+  # The cleared celltyping slot can be regenerated into a new write folder
+  wd2 <- withr::local_tempdir()
+  re <- set_active_celltyping(cl, "s", .verbose = FALSE, .cache.path = wd2)
+  expect_true(.cp_consistent(re, "celltyping"))
+})
+
+test_that("T9/C3: tdr_cache_cleanup() on a fresh persisted cube removes nothing", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  msgs <- testthat::capture_messages(cl <- tdr_cache_cleanup(cube))
+  expect_true(any(grepl("Removed 0 session-scoped write folder(s)", msgs, fixed = TRUE)))
+  expect_identical(.cp_md5_dir(root), md5)
+  expect_identical(cl@cellmap, cube@cellmap)
+  expect_identical(cl@config, cube@config)
+})
+
+# ── C4: tdr_cache_info() ────────────────────────────────────────────────
+
+test_that("C4: tdr_cache_info() reports persistence and write folders", {
+  cube <- .cp_cube()
+  msgs <- testthat::capture_messages(info <- tdr_cache_info(cube))
+  expect_true(info$persisted)
+  expect_identical(nrow(info$write_dirs), 0L)
+  expect_true(any(grepl("Persisted:     yes", msgs, fixed = TRUE)))
+  expect_true(any(grepl("Write folders: 0", msgs, fixed = TRUE)))
+
+  wd <- withr::local_tempdir()
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = wd)
+  msgs <- testthat::capture_messages(info <- tdr_cache_info(o))
+  expect_identical(info$write_dirs, o@config$.cache.write.dirs)
+  expect_true(any(grepl("Write folders: 1", msgs, fixed = TRUE)))
+  expect_true(any(grepl(paste0(info$write_dirs$path, "  [celltyping; session-scoped]"),
+                        msgs, fixed = TRUE)))
+  expect_identical(info$root, cube@config$.cache.root)
+  expect_identical(info$n_files, 16L)
+})
+
+# ── validate: size check for persisted caches ───────────────────────────
+
+test_that("tdr_cache_validate() checks file sizes for persisted caches only", {
+  cube <- .cp_cube()
+  expect_message(tdr_cache_validate(cube),
+                 "Cache OK: 16 file(s) verified (persisted cache: sizes checked).",
+                 fixed = TRUE)
+  # A rewritten file of a different size is caught
+  f <- .cp_paths(cube, "celltyping")[["sample2"]]
+  saveRDS(c(readRDS(f), extra = "x"), f, compress = FALSE)
+  expect_error(tdr_cache_validate(cube), "SIZE MISMATCH: celltyping/sample2",
+               fixed = TRUE)
+  # ...also at DE entry points (quiet validation)
+  expect_error(.tdr_cache_validate_quiet(cube), "SIZE MISMATCH", fixed = TRUE)
+
+  # Non-persisted caches: unchanged behaviour (existence only)
+  obj <- celltyping(.cp_map(.cp_graph2()), .cp_ct_map(.cp_graph2()),
+                    .verbose = FALSE)
+  g <- .cp_paths(obj, "celltyping")[["sample2"]]
+  saveRDS(c(readRDS(g), extra = "x"), g, compress = FALSE)
+  expect_message(tdr_cache_validate(obj), "Cache OK: 16 file(s) verified.",
+                 fixed = TRUE)
+  tdr_cache_cleanup(obj) |> suppressMessages()
+})

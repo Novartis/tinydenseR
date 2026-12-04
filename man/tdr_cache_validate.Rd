@@ -26,4 +26,10 @@ that broken caches are caught early.
 Because the cache is ephemeral (stored under \code{tempdir()} and
 cleaned up at session end), heavyweight checksum verification is no
 longer performed.  Only file existence and schema version are checked.
+
+For a persisted cache (\code{get.map(.cache.persist = TRUE)}), the size
+of every file is also compared with the \code{bytes} recorded when it
+was written.  This cheap check catches truncated, replaced or rewritten
+files in a shared folder (e.g.\ by an older tinydenseR version that
+rewrites files in place); it cannot detect a same-size modification.
 }

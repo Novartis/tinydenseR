@@ -18,3 +18,14 @@ session-end cleanup finalizer, and clears the path strings from
 \code{@cellmap}.  After cleanup, the cellmap entries will be
 \code{NULL} and must be regenerated via \code{get.map()}.
 }
+\details{
+A persisted cache (\code{get.map(.cache.persist = TRUE)}) is never
+deleted: only the session-scoped write folders recorded in the object
+(created by \code{celltyping()}, \code{recluster()}, etc.\ without
+\code{.cache.persist = TRUE}) are removed.  The persisted run folder,
+write folders created with \code{.cache.persist = TRUE}, and the path
+strings pointing at them are left untouched.  Cell-level slots whose
+files were in a removed write folder are cleared (\code{NULL}): celltyping
+labels can be regenerated with \code{set_active_celltyping(...,
+.cache.path = )}, clustering labels with \code{get.map()}.
+}

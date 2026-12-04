@@ -783,7 +783,10 @@ get.graph.TDRObj <-
 #' \code{getOption("tinydenseR.cache.path")}; otherwise they stop.  Only the
 #' rewritten slot points to the write folder.  Write folders are deleted at
 #' session end unless \code{.cache.persist = TRUE} is passed to that
-#' function.
+#' function.  \code{\link{tdr_cache_cleanup}} never deletes the persisted
+#' run folder (only session-scoped write folders);
+#' \code{\link{tdr_cache_info}} lists the write folders; and
+#' \code{\link{tdr_cache_validate}} also checks file sizes.
 #' 
 #' @seealso \code{\link{get.graph}}, \code{\link{get.lm}}, \code{\link{celltyping}}
 #' 

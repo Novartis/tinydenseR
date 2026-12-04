@@ -12,7 +12,11 @@ tdr_cache_info(.tdr.obj)
 \value{
 A list (invisible) with components \code{active}, \code{root},
 \code{schema_v}, \code{slots} (character vector of cached slot names),
-\code{n_samples}, \code{n_files}, and \code{total_bytes}.
+\code{n_samples}, \code{n_files}, and \code{total_bytes}.  For a
+persisted cache (\code{get.map(.cache.persist = TRUE)}), also
+\code{persisted = TRUE} and \code{write_dirs}: a data frame of the
+write folders recorded in the object (\code{path}, \code{slot},
+\code{persist}; zero rows if none).
 }
 \description{
 Reports whether on-disk caching is active, the cache directory, schema
