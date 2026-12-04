@@ -152,11 +152,12 @@
 # ── Cross-session helpers (real separate R processes via Rscript) ────────
 
 # R code that loads the same tinydenseR build the test session uses: the
-# source tree under devtools::test(), the installed copy under R CMD check.
+# source tree when this session was loaded with pkgload (devtools::test()),
+# the installed copy otherwise (R CMD check).
 .cp_pkg_loader <- function() {
   path <- getNamespaceInfo("tinydenseR", "path")
   if (file.exists(file.path(path, "R", "cache.R")) &&
-      requireNamespace("pkgload", quietly = TRUE)) {
+      isNamespaceLoaded("pkgload")) {
     sprintf(
       "suppressMessages(pkgload::load_all(%s, quiet = TRUE, helpers = FALSE))",
       deparse(path)
