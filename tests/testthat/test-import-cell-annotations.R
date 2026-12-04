@@ -754,3 +754,49 @@ test_that("ICA10.4: list_celltyping_solutions dispatches on SCE", {
   solutions <- list_celltyping_solutions(sce)
   expect_true("cell_type_l1" %in% solutions)
 })
+
+# ======================================================================
+# T14: import after get.map() without .celltype.vec keeps the per-cell
+# labels and the composition consistent with the active landmark solution
+# (helpers .cp_* from helper-cache-persist.R)
+# ======================================================================
+
+test_that("T14: import without .celltype.vec on a mapped object restores a consistent prior solution", {
+  for (on_disk in c(FALSE, TRUE)) {
+    d <- withr::local_tempdir()
+    obj <- .cp_map(.cp_build_graph(cells_dir = d), .cache.on.disk = on_disk)
+    obj <- celltyping(obj, .cp_ct_map(obj), .name = "orig", .verbose = FALSE)
+    before_cells <- .tdr_get_map_slot_all(obj, "celltyping")
+    before_comp  <- obj@density$composition$celltyping
+
+    imp <- import_cell_annotations(obj, .cell.meta = .cp_cell_meta(obj),
+                                   .sample.var = "sample", .verbose = FALSE)
+
+    expect_true(all(c("orig", "colX", "colY") %in% list_celltyping_solutions(imp)))
+    expect_identical(imp@landmark.annot$celltyping$ids,
+                     obj@landmark.annot$celltyping$ids)
+    expect_true(.cp_consistent(imp, "celltyping"))
+    expect_identical(.tdr_get_map_slot_all(imp, "celltyping"), before_cells)
+    expect_identical(imp@density$composition$celltyping, before_comp)
+    if (on_disk) tdr_cache_cleanup(imp) |> suppressMessages()
+  }
+})
+
+test_that("T14: import without .celltype.vec on a mapped object with no active celltyping leaves none", {
+  for (on_disk in c(FALSE, TRUE)) {
+    d <- withr::local_tempdir()
+    obj <- .cp_map(.cp_build_graph(cells_dir = d), .cache.on.disk = on_disk)
+    expect_null(obj@landmark.annot$celltyping$ids)
+
+    imp <- import_cell_annotations(obj, .cell.meta = .cp_cell_meta(obj),
+                                   .sample.var = "sample", .verbose = FALSE)
+
+    expect_true(all(c("colX", "colY") %in% list_celltyping_solutions(imp)))
+    expect_null(imp@landmark.annot$celltyping$ids)
+    expect_null(imp@cellmap$celltyping$ids)
+    expect_null(imp@density$composition$celltyping)
+    expect_identical(imp@cellmap, obj@cellmap)
+    expect_identical(imp@density, obj@density)
+    if (on_disk) tdr_cache_cleanup(imp) |> suppressMessages()
+  }
+})

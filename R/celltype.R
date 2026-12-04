@@ -696,7 +696,10 @@ set_active_celltyping.TDRObj <-
 #'   identifying sample membership.
 #' @param .celltype.vec Character(1) or \code{NULL}.  If non-NULL, the
 #'   name of a column in \code{.cell.meta} that should be set as the
-#'   active \code{$ids} after import.
+#'   active \code{$ids} after import.  If \code{NULL} (or not among the
+#'   imported columns), the prior active \code{$ids} is kept; when
+#'   \code{get.map()} has already run, the cell-level celltyping labels and
+#'   composition matrices are restored to match it.
 #' @param .verbose Logical (default \code{TRUE}).  If \code{TRUE}, prints
 #'   a message listing the imported columns.
 #' @param ... Additional arguments passed to methods.
@@ -815,6 +818,8 @@ import_cell_annotations.TDRObj <-
 
     # --- Save current $ids state to restore if .celltype.vec is NULL ---
     ids_before <- .tdr.obj@landmark.annot$celltyping$ids
+    cellmap_ct_before <- .tdr.obj@cellmap$celltyping
+    comp_ct_before    <- .tdr.obj@density$composition$celltyping
 
     # --- Import each column via celltyping Mode B ---
     for (col in qualifying_cols) {
@@ -840,6 +845,18 @@ import_cell_annotations.TDRObj <-
     } else {
       # Restore prior $ids state (even if NULL)
       .tdr.obj@landmark.annot$celltyping$ids <- ids_before
+      # After get.map(), each celltyping() call above re-derived the
+      # per-cell labels and composition from the imported column; bring
+      # them back in line with the restored $ids.
+      if (!is.null(.tdr.obj@density$norm)) {
+        if (!is.null(ids_before)) {
+          .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping")
+          .tdr.obj <- .recompute_composition(.tdr.obj, .annot.type = "celltyping")
+        } else {
+          .tdr.obj@cellmap$celltyping <- cellmap_ct_before
+          .tdr.obj@density$composition$celltyping <- comp_ct_before
+        }
+      }
       if (!is.null(.celltype.vec) && isTRUE(.verbose)) {
         message("import_cell_annotations: .celltype.vec '",
                 .celltype.vec,

@@ -31,7 +31,10 @@ identifying sample membership.}
 
 \item{.celltype.vec}{Character(1) or \code{NULL}.  If non-NULL, the
 name of a column in \code{.cell.meta} that should be set as the
-active \code{$ids} after import.}
+active \code{$ids} after import.  If \code{NULL} (or not among the
+imported columns), the prior active \code{$ids} is kept; when
+\code{get.map()} has already run, the cell-level celltyping labels and
+composition matrices are restored to match it.}
 
 \item{.verbose}{Logical (default \code{TRUE}).  If \code{TRUE}, prints
 a message listing the imported columns.}
