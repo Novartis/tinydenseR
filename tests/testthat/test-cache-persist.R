@@ -737,3 +737,59 @@ test_that("T12/C5: tdr_cache_relocate() refuses size mismatches, missing files a
                fixed = TRUE)
   tdr_cache_cleanup(obj) |> suppressMessages()
 })
+
+# ── T8: equivalence of downstream results ───────────────────────────────
+
+test_that("T8/R1: in-memory, non-persisted and persisted caches give identical downstream results", {
+  g <- .cp_build_graph(n_samples = 6, cells_dir = .cp_cells_dir)
+  d <- withr::local_tempdir()
+  wd <- withr::local_tempdir()
+  objs <- list(
+    mem  = .cp_map(g, .cache.on.disk = FALSE),
+    disk = .cp_map(g),
+    pers = .cp_map(g, .cache.persist = TRUE, .cache.path = d)
+  )
+  run <- function(o, persisted) {
+    o <- celltyping(o, .cp_ct_map(o), .name = "late", .verbose = FALSE,
+                    .cache.path = if (persisted) wd)
+    des <- model.matrix(~ group, data = o@metadata)
+    o <- get.lm(o, .design = des, .verbose = FALSE)
+    o <- get.lm(o, .design = des[, 1, drop = FALSE], .model.name = "reduced",
+                .verbose = FALSE)
+    o <- get.embedding(o, .full.model = "default", .red.model = "reduced",
+                       .term.of.interest = "group", .verbose = FALSE)
+    set.seed(1)
+    o <- get.plsD(o, .coef.col = "groupB", .ncomp = 2, .verbose = FALSE)
+    o <- get.pbDE(o, .design = des, .verbose = FALSE)
+    o <- get.pbDE(o, .mode = "marker", .id = "cluster.1", .verbose = FALSE)
+    utils::capture.output(
+      o <- get.markerDE(o, .id1 = "TypeA", .id.from = "celltyping")
+    )
+    o
+  }
+  res <- lapply(names(objs), function(nm) {
+    suppressMessages(suppressWarnings(run(objs[[nm]], nm == "pers")))
+  })
+  names(res) <- names(objs)
+  expect_true(.cp_under(.cp_paths(res$pers, "celltyping"), wd))
+
+  # The comparison is not vacuous
+  expect_setequal(names(res$mem@results), c("lm", "pls", "pb", "marker"))
+  expect_false(is.null(res$mem@sample.embed))
+
+  se_mem <- SummarizedExperiment::assays(as.SummarizedExperiment(res$mem))
+  expect_setequal(names(se_mem), c("counts", "normcounts", "logcounts"))
+  for (nm in c("disk", "pers")) {
+    expect_identical(.cp_read_cellmap(res[[nm]]), .cp_read_cellmap(res$mem),
+                     label = nm)
+    for (s in setdiff(methods::slotNames(res$mem), c("cellmap", "config"))) {
+      expect_identical(methods::slot(res[[nm]], s), methods::slot(res$mem, s),
+                       label = paste(nm, s))
+    }
+    expect_identical(
+      SummarizedExperiment::assays(as.SummarizedExperiment(res[[nm]])),
+      se_mem, label = nm
+    )
+  }
+  tdr_cache_cleanup(res$disk) |> suppressMessages()
+})
