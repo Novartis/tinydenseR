@@ -2,9 +2,15 @@
 % Please edit documentation in R/cache.R
 \name{.tdr_cache_write_new}
 \alias{.tdr_cache_write_new}
-\title{Write one cached slot into a new write run folder (never overwrites)}
+\title{Write one cached slot to a file that must not exist yet}
 \usage{
-.tdr_cache_write_new(object, cache_dir, slot_name, sample_name)
+.tdr_cache_write_new(
+  object,
+  cache_dir,
+  slot_name,
+  sample_name,
+  .hint = .tdr_cache_readonly_msg()
+)
 }
 \arguments{
 \item{object}{R object to serialize.}
@@ -16,13 +22,17 @@
 \code{"fuzzy.graphs"}.}
 
 \item{sample_name}{Character – sample identifier (used as file stem).}
+
+\item{.hint}{Character: what the user should do, appended to the error.}
 }
 \value{
 An attributed path string (see \code{.tdr_cache_write()}).
 }
 \description{
-Used for persisted caches.  Refuses to replace an existing file, and
-turns any error or warning raised while writing into a clear message
-instead of a raw file-system error.
+Used for every new run folder: the files \code{get.map()} writes and,
+for persisted caches, the files written to a write folder.  Refuses to
+replace an existing file (e.g.\ two sample names that map to one file
+name), and turns any error or warning raised while writing into a clear
+message instead of a raw file-system error.
 }
 \keyword{internal}

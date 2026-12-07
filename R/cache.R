@@ -306,21 +306,24 @@
   path
 }
 
-#' Write one cached slot into a new write run folder (never overwrites)
+#' Write one cached slot to a file that must not exist yet
 #'
-#' Used for persisted caches.  Refuses to replace an existing file, and
-#' turns any error or warning raised while writing into a clear message
-#' instead of a raw file-system error.
+#' Used for every new run folder: the files \code{get.map()} writes and,
+#' for persisted caches, the files written to a write folder.  Refuses to
+#' replace an existing file (e.g.\ two sample names that map to one file
+#' name), and turns any error or warning raised while writing into a clear
+#' message instead of a raw file-system error.
 #'
 #' @inheritParams .tdr_cache_write
+#' @param .hint Character: what the user should do, appended to the error.
 #' @return An attributed path string (see \code{.tdr_cache_write()}).
 #' @keywords internal
-.tdr_cache_write_new <- function(object, cache_dir, slot_name, sample_name) {
+.tdr_cache_write_new <- function(object, cache_dir, slot_name, sample_name,
+                                 .hint = .tdr_cache_readonly_msg()) {
   target <- file.path(cache_dir, slot_name, paste0(sample_name, ".rds"))
   fail <- function(cnd) {
     stop("Could not write ", slot_name, " for sample '", sample_name,
-         "' to the write folder '", dirname(cache_dir), "': ",
-         conditionMessage(cnd), "\n", .tdr_cache_readonly_msg(),
+         "' to '", cache_dir, "': ", conditionMessage(cnd), "\n", .hint,
          call. = FALSE)
   }
   if (file.exists(target)) {
@@ -334,6 +337,12 @@
   )
   if (!file.exists(target)) fail(simpleError("file was not created"))
   path
+}
+
+# Hint appended to errors raised while get.map() writes its cache.
+.tdr_cache_build_hint <- function() {
+  paste0("Check that the cache folder (.cache.path, or tempdir() by default) ",
+         "is writable and has free space, or use .cache.on.disk = FALSE.")
 }
 
 #' Read a cached slot from disk

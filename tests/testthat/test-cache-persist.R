@@ -805,3 +805,51 @@ test_that("T8/R1: in-memory, non-persisted and persisted caches give identical d
   }
   tdr_cache_cleanup(res$disk) |> suppressMessages()
 })
+
+# ── Every get.map() run gets its own run folder ─────────────────────────
+
+test_that("R2: get.map() runs that draw the same run key never share a run folder", {
+  key <- "run_20261207_121314_1234abcd"
+  testthat::local_mocked_bindings(.tdr_make_run_key = function() key)
+  parent <- withr::local_tempdir()
+  g <- .cp_graph2()
+
+  # Ordinary vs ordinary (default .cache.path users, e.g. HPC job arrays)
+  a <- .cp_map(g, .cache.path = parent)
+  md5_a <- .cp_md5_dir(a@config$.cache.root)
+  reads_a <- .cp_read_cellmap(a)
+  b <- .cp_map(celltyping(g, .cp_ct_map(g, swap = TRUE), .verbose = FALSE),
+               .cache.path = parent)
+  expect_identical(basename(a@config$.cache.root), key)
+  expect_false(identical(a@config$.cache.root, b@config$.cache.root))
+  expect_identical(.cp_md5_dir(a@config$.cache.root), md5_a)
+  expect_identical(.cp_read_cellmap(a), reads_a)
+
+  # Persisted first, then an ordinary run in the same parent
+  parent2 <- withr::local_tempdir()
+  cube <- .cp_map(g, .cache.persist = TRUE, .cache.path = parent2)
+  md5_cube <- .cp_md5_dir(cube@config$.cache.root)
+  other <- .cp_map(g, .cache.path = parent2)
+  expect_false(identical(other@config$.cache.root, cube@config$.cache.root))
+  expect_false(cube@config$.cache.root %in% .tdr_cleanup_env$registered_dirs)
+  expect_identical(.cp_md5_dir(cube@config$.cache.root), md5_cube)
+
+  # Results are unaffected by the folder name
+  expect_identical(.cp_read_cellmap(other), .cp_read_cellmap(cube))
+  for (o in list(a, b, other)) tdr_cache_cleanup(o) |> suppressMessages()
+})
+
+test_that("R2: build and relabel writes never replace an existing file", {
+  d <- withr::local_tempdir()
+  first <- .tdr_cache_write_new(1:3, d, "clustering", "s1")
+  expect_identical(readRDS(first), 1:3)
+  expect_error(
+    .tdr_cache_write_new(4:6, d, "clustering", "s1", .hint = "HINT"),
+    "file already exists", fixed = TRUE
+  )
+  expect_error(
+    .tdr_cache_write_new(4:6, d, "clustering", "s1", .hint = "HINT"),
+    "\nHINT", fixed = TRUE
+  )
+  expect_identical(readRDS(first), 1:3)
+})

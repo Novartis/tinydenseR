@@ -941,23 +941,23 @@ get.map.TDRObj <-
       }
       .run_key <- .tdr_make_run_key()
       .run_cache_dir <- file.path(.cache_root, .run_key)
+      if (isTRUE(x = .cache.persist) &&
+          file.access(.cache_root, mode = 2L) != 0L) {
+        stop("Cannot write to .cache.path '", .cache_root, "'.")
+      }
+      # Every run gets its own folder, created atomically: a folder that
+      # already exists (same key drawn by another run) is never reused.
+      if (!isTRUE(dir.create(.run_cache_dir, showWarnings = FALSE))) {
+        .run_cache_dir <- .tdr_cache_new_run_dir(.cache_root)
+        if (is.null(.run_cache_dir)) {
+          stop("Cannot create a new run folder under '", .cache_root,
+               "'. Choose a .cache.path you can write to.")
+        }
+      }
       if (isTRUE(x = .cache.persist)) {
-        # Persisted: never reuse an existing folder (atomic creation)
-        if (file.access(.cache_root, mode = 2L) != 0L) {
-          stop("Cannot write to .cache.path '", .cache_root, "'.")
-        }
-        if (!isTRUE(dir.create(.run_cache_dir, showWarnings = FALSE))) {
-          .run_cache_dir <- .tdr_cache_new_run_dir(.cache_root)
-          if (is.null(.run_cache_dir)) {
-            stop("Cannot create a new run folder under .cache.path '",
-                 .cache_root, "'.")
-          }
-        }
         .map_done <- FALSE
         on.exit(if (!.map_done) unlink(.run_cache_dir, recursive = TRUE),
                 add = TRUE)
-      } else {
-        dir.create(.run_cache_dir, recursive = TRUE, showWarnings = FALSE)
       }
       .tdr_cache_sweep_orphans(.run_cache_dir)
       if (!isTRUE(x = .cache.persist)) {
@@ -1260,29 +1260,33 @@ get.map.TDRObj <-
         if (isTRUE(x = .cache.on.disk)) {
           
           smpl.cache.records <- list(
-            clustering = .tdr_cache_write(
+            clustering = .tdr_cache_write_new(
               object = res2$cell.clustering,
               cache_dir = .run_cache_dir,
               slot_name = "clustering",
-              sample_name = smpl.name),
-            nearest.lm = .tdr_cache_write(
+              sample_name = smpl.name,
+              .hint = .tdr_cache_build_hint()),
+            nearest.lm = .tdr_cache_write_new(
               object = res2$nn$euclidean$idx,
               cache_dir = .run_cache_dir,
               slot_name = "nearest.lm",
-              sample_name = smpl.name),
-            fuzzy.graphs = .tdr_cache_write(
+              sample_name = smpl.name,
+              .hint = .tdr_cache_build_hint()),
+            fuzzy.graphs = .tdr_cache_write_new(
               object = res2$fgraph,
               cache_dir = .run_cache_dir,
               slot_name = "fuzzy.graphs",
-              sample_name = smpl.name)
+              sample_name = smpl.name,
+              .hint = .tdr_cache_build_hint())
           )
           
           if(!is.null(x = res2$cell.celltyping)){
-            smpl.cache.records$celltyping <- .tdr_cache_write(
+            smpl.cache.records$celltyping <- .tdr_cache_write_new(
               object = res2$cell.celltyping,
               cache_dir = .run_cache_dir,
               slot_name = "celltyping",
-              sample_name = smpl.name)
+              sample_name = smpl.name,
+              .hint = .tdr_cache_build_hint())
           }
           
         }
