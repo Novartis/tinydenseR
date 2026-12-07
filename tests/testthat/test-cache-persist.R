@@ -1050,3 +1050,56 @@ test_that("get.map() refuses on-disk caching of sample names that differ only in
   mem <- .cp_map(h, .cache.on.disk = FALSE)
   expect_identical(names(mem@cellmap$clustering$ids), nm)
 })
+
+# ── Cleanup ownership and removed session-scoped write folders ──────────
+
+test_that("R2: cleanup in another R session never deletes write folders this session created", {
+  skip_on_cran()
+  cube <- .cp_cube()
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = withr::local_tempdir())
+  wdir <- o@config$.cache.write.dirs$path
+  md5 <- .cp_md5_dir(wdir)
+  saved <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(o, saved)
+
+  out <- .cp_rscript(sprintf('
+    o <- readRDS(%s)
+    msgs <- character(0)
+    cl <- withCallingHandlers(tdr_cache_cleanup(o), message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage")
+    })
+    cat(msgs, sep = "")
+    cat("KEPT_RECORD=", identical(cl@config$.cache.write.dirs, o@config$.cache.write.dirs), "\\n", sep = "")
+    cat("KEPT_SLOT=", identical(cl@cellmap, o@cellmap), "\\n", sep = "")
+  ', deparse(saved)))
+
+  expect_true(dir.exists(wdir))
+  expect_identical(.cp_md5_dir(wdir), md5)
+  expect_true(any(grepl("not created in this R session", out, fixed = TRUE)))
+  expect_true("KEPT_RECORD=TRUE" %in% out)
+  expect_true("KEPT_SLOT=TRUE" %in% out)
+  expect_true(.cp_consistent(o, "celltyping"))
+})
+
+test_that("R3: a removed session-scoped write folder is reported clearly and cleaned from the object", {
+  cube <- .cp_cube()
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = withr::local_tempdir())
+  wdir <- o@config$.cache.write.dirs$path
+  # What the end of the creating session does
+  unlink(wdir, recursive = TRUE)
+  .tdr_cache_deregister(wdir)
+
+  hint <- "session-scoped write folder"
+  expect_error(get.cellmap(o, .slot = "celltyping", .sample = "sample1"),
+               hint, fixed = TRUE)
+  expect_error(.tdr_get_map_slot_all(o, "celltyping"), hint, fixed = TRUE)
+  expect_error(tdr_cache_validate(o, .verbose = FALSE), hint, fixed = TRUE)
+
+  msgs <- testthat::capture_messages(cl <- tdr_cache_cleanup(o))
+  expect_true(any(grepl("no longer exist", msgs, fixed = TRUE)))
+  expect_null(cl@config$.cache.write.dirs)
+  expect_null(cl@cellmap$celltyping$ids)
+  expect_identical(cl@cellmap$fuzzy.graphs, cube@cellmap$fuzzy.graphs)
+})

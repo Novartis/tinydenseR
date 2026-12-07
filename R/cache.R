@@ -445,6 +445,26 @@
   invisible(NULL)
 }
 
+#' Extra explanation for a missing file in a session-scoped write folder
+#'
+#' @param .tdr.obj A TDRObj.
+#' @param path The missing path string.
+#' @return A character scalar (empty if \code{path} is not in a recorded
+#'   session-scoped write folder).
+#' @keywords internal
+.tdr_cache_missing_hint <- function(.tdr.obj, path) {
+  rec <- .tdr.obj@config$.cache.write.dirs
+  if (is.null(rec)) return("")
+  hit <- rec$path[!rec$persist & startsWith(as.character(path),
+                                             paste0(rec$path, "/"))]
+  if (length(hit) == 0L) return("")
+  paste0("\nIt was written to the session-scoped write folder '", hit[1],
+         "', which is deleted when the R session that created it ends. ",
+         "Regenerate it (e.g. set_active_celltyping(..., .cache.path = ) or ",
+         "recluster(..., .cache.path = )), or pass .cache.persist = TRUE ",
+         "to keep write folders.")
+}
+
 #' Access a per-sample map slot, transparently reading from cache if on-disk
 #'
 #' This is the single entry point downstream code should use to access
@@ -495,7 +515,7 @@
   # Auto-detect on-disk path string and lazy-load
   if (is.character(val) && length(val) == 1L && !is.null(attr(val, "schema_v"))) {
     if (!file.exists(val)) {
-      stop("Cache file missing: ", val)
+      stop("Cache file missing: ", val, .tdr_cache_missing_hint(.tdr.obj, val))
     }
     return(.tdr_cache_read(val))
   }
@@ -541,7 +561,9 @@
   # Lazy-load any on-disk path strings
   lapply(entries, function(val) {
     if (is.character(val) && length(val) == 1L && !is.null(attr(val, "schema_v"))) {
-      if (!file.exists(val)) stop("Cache file missing: ", val)
+      if (!file.exists(val)) {
+        stop("Cache file missing: ", val, .tdr_cache_missing_hint(.tdr.obj, val))
+      }
       .tdr_cache_read(val)
     } else if (is.character(val) && length(val) == 1L && file.exists(val)) {
       .tdr_cache_read(val)
@@ -658,7 +680,8 @@ tdr_cache_validate <- function(.tdr.obj,
         n_missing <- n_missing + 1L
         problems <- c(problems,
                       paste0("MISSING: ", slot_name, "/", sample_name,
-                             " -> ", val))
+                             " -> ", val,
+                             .tdr_cache_missing_hint(.tdr.obj, val)))
       } else if (check_size && !is.null(attr(val, "bytes")) &&
                  !isTRUE(file.size(val) == attr(val, "bytes"))) {
         problems <- c(problems,
@@ -732,7 +755,8 @@ tdr_cache_validate <- function(.tdr.obj,
 #' A persisted cache (\code{get.map(.cache.persist = TRUE)}) is never
 #' deleted: only the session-scoped write folders recorded in the object
 #' (created by \code{celltyping()}, \code{recluster()}, etc.\ without
-#' \code{.cache.persist = TRUE}) are removed.  The persisted run folder,
+#' \code{.cache.persist = TRUE}) \emph{in the current R session} are
+#' removed; those created by another session are left to that session.  The persisted run folder,
 #' write folders created with \code{.cache.persist = TRUE}, and the path
 #' strings pointing at them are left untouched.  Cell-level slots whose
 #' files were in a removed write folder are cleared (\code{NULL}): celltyping
@@ -800,20 +824,29 @@ tdr_cache_cleanup <- function(.tdr.obj) {
     rec <- data.frame(path = character(0), slot = character(0),
                       persist = logical(0), stringsAsFactors = FALSE)
   }
-  removed <- rec$path[!rec$persist]
   kept    <- rec$path[rec$persist]
+  session <- rec$path[!rec$persist]
 
-  guarded <- removed[vapply(removed, .tdr_cache_is_protected, logical(1))]
-  removed <- setdiff(removed, guarded)
+  # Already deleted (their creating session has ended)
+  gone <- session[!dir.exists(session)]
+  live <- setdiff(session, gone)
+  # Only folders created (and registered) by this R session may be deleted:
+  # a recorded path alone does not mean that this session owns it.
+  foreign <- live[!(live %in% .tdr_cleanup_env$registered_dirs)]
+  candidates <- setdiff(live, foreign)
+  guarded <- candidates[vapply(candidates, .tdr_cache_is_protected, logical(1))]
+  removed <- setdiff(candidates, guarded)
 
   for (d in removed) {
-    if (dir.exists(d)) unlink(d, recursive = TRUE)
+    unlink(d, recursive = TRUE)
     .tdr_cache_deregister(d)
   }
 
+  # Cell-level slots whose files were in a removed or vanished folder
   cleared <- character(0)
-  if (length(removed) > 0L) {
-    prefixes <- paste0(removed, "/")
+  dropped <- c(removed, gone)
+  if (length(dropped) > 0L) {
+    prefixes <- paste0(dropped, "/")
     for (sn in c("clustering", "celltyping")) {
       ids <- .tdr.obj@cellmap[[sn]]$ids
       hit <- vapply(ids, function(v) {
@@ -826,13 +859,24 @@ tdr_cache_cleanup <- function(.tdr.obj) {
     }
   }
 
-  rec <- rec[rec$persist | rec$path %in% guarded, , drop = FALSE]
+  rec <- rec[!(rec$path %in% dropped), , drop = FALSE]
   .tdr.obj@config$.cache.write.dirs <- if (nrow(rec) > 0L) rec else NULL
 
   message("Persisted cache kept (write-once, never deleted by ",
           "tdr_cache_cleanup()): ", .tdr.obj@config$.cache.root)
   message("Removed ", length(removed), " session-scoped write folder(s)",
           if (length(removed) > 0L) paste0(": ", paste(removed, collapse = ", ")))
+  if (length(gone) > 0L) {
+    message("Forgot ", length(gone), " session-scoped write folder(s) that ",
+            "no longer exist (the R session that created them has ended): ",
+            paste(gone, collapse = ", "))
+  }
+  if (length(foreign) > 0L) {
+    message("Kept ", length(foreign), " session-scoped write folder(s) not ",
+            "created in this R session (another session may still use them; ",
+            "they are deleted when that session ends): ",
+            paste(foreign, collapse = ", "))
+  }
   if (length(kept) > 0L) {
     message("Kept ", length(kept), " persisted write folder(s): ",
             paste(kept, collapse = ", "))

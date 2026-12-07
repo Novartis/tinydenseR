@@ -22,7 +22,8 @@ session-end cleanup finalizer, and clears the path strings from
 A persisted cache (\code{get.map(.cache.persist = TRUE)}) is never
 deleted: only the session-scoped write folders recorded in the object
 (created by \code{celltyping()}, \code{recluster()}, etc.\ without
-\code{.cache.persist = TRUE}) are removed.  The persisted run folder,
+\code{.cache.persist = TRUE}) \emph{in the current R session} are
+removed; those created by another session are left to that session.  The persisted run folder,
 write folders created with \code{.cache.persist = TRUE}, and the path
 strings pointing at them are left untouched.  Cell-level slots whose
 files were in a removed write folder are cleared (\code{NULL}): celltyping
