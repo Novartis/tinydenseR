@@ -951,7 +951,12 @@ get.map.TDRObj <-
             is.na(.cache.path) || !nzchar(.cache.path)) {
           stop(".cache.path must be a single non-empty character string.")
         }
-        dir.create(.cache.path, recursive = TRUE, showWarnings = FALSE)
+        suppressWarnings(dir.create(.cache.path, recursive = TRUE,
+                                    showWarnings = FALSE))
+        if (!dir.exists(.cache.path)) {
+          stop("Cannot create .cache.path '", .cache.path, "'. Choose a ",
+               "folder you can write to.")
+        }
         normalizePath(.cache.path, mustWork = TRUE)
       } else {
         .tdr_cache_root()

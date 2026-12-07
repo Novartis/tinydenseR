@@ -303,6 +303,12 @@
     stop(".cache.path must be a single non-empty character string.",
          call. = FALSE)
   }
+  # Refuse before creating anything
+  if (!is.null(persisted_root) && .tdr_path_within(write_root, persisted_root)) {
+    stop("The write folder '", write_root, "' is inside the persisted ",
+         "cache folder '", .tdr_norm_path(persisted_root), "'.\n",
+         .tdr_cache_readonly_msg(), call. = FALSE)
+  }
   if (!dir.exists(write_root)) {
     suppressWarnings(dir.create(write_root, recursive = TRUE,
                                 showWarnings = FALSE))
@@ -312,14 +318,6 @@
          .tdr_cache_readonly_msg(), call. = FALSE)
   }
   write_root <- normalizePath(write_root, winslash = "/", mustWork = TRUE)
-  if (!is.null(persisted_root)) {
-    pr <- normalizePath(persisted_root, winslash = "/", mustWork = FALSE)
-    if (identical(write_root, pr) || startsWith(write_root, paste0(pr, "/"))) {
-      stop("The write folder '", write_root, "' is inside the persisted ",
-           "cache folder '", pr, "'.\n", .tdr_cache_readonly_msg(),
-           call. = FALSE)
-    }
-  }
   run_dir <- if (file.access(write_root, mode = 2L) == 0L) {
     .tdr_cache_new_run_dir(write_root)
   }
@@ -862,8 +860,15 @@ tdr_cache_cleanup <- function(.tdr.obj) {
   }
   if (!is.null(cache_root) && dir.exists(cache_root)) {
     unlink(cache_root, recursive = TRUE)
-    .tdr_cache_deregister(cache_root)
-    message("Removed cache directory: ", cache_root)
+    if (dir.exists(cache_root)) {
+      # unlink() does not signal failure; keep it registered so the
+      # session-end cleanup tries again
+      message("Could not delete cache directory (check permissions): ",
+              cache_root)
+    } else {
+      .tdr_cache_deregister(cache_root)
+      message("Removed cache directory: ", cache_root)
+    }
   }
   
   # Clear path strings from cellmap
@@ -905,8 +910,11 @@ tdr_cache_cleanup <- function(.tdr.obj) {
 
   for (d in removed) {
     unlink(d, recursive = TRUE)
-    .tdr_cache_deregister(d)
+    if (!dir.exists(d)) .tdr_cache_deregister(d)
   }
+  # unlink() does not signal failure: check what is actually gone
+  failed  <- removed[dir.exists(removed)]
+  removed <- setdiff(removed, failed)
 
   # Cell-level slots whose files were in a removed or vanished folder
   cleared <- character(0)
@@ -951,6 +959,11 @@ tdr_cache_cleanup <- function(.tdr.obj) {
     message("Kept ", length(guarded), " session-scoped write folder(s) that ",
             "contain or lie inside a persisted cache: ",
             paste(guarded, collapse = ", "))
+  }
+  if (length(failed) > 0L) {
+    message("Could not delete ", length(failed), " session-scoped write ",
+            "folder(s) (check permissions); kept and still recorded: ",
+            paste(failed, collapse = ", "))
   }
   if (length(cleared) > 0L) {
     message("Cleared cell-level ", paste(cleared, collapse = " and "),

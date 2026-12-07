@@ -1140,3 +1140,63 @@ test_that("R2: persisted output is refused inside tempdir() or a session-scoped 
                    .cache.path = wd_tmp)
   expect_true(.cp_consistent(ok, "celltyping"))
 })
+
+# ── R3: no side effects on refusal; failures are reported, not hidden ───
+
+test_that("R3: a refused write folder inside the cube is not created", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  bad <- file.path(root, "new-subdir")
+  expect_error(
+    celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+               .cache.path = bad),
+    "is inside the persisted cache folder", fixed = TRUE
+  )
+  expect_false(dir.exists(bad))
+})
+
+test_that("R3: get.map() reports a .cache.path it cannot create clearly", {
+  f <- withr::local_tempfile()
+  file.create(f)
+  for (persist in c(FALSE, TRUE)) {
+    path <- if (persist) {
+      file.path(.cp_durable_dir(), basename(f), "x")
+    } else {
+      file.path(f, "x")
+    }
+    if (persist) file.create(dirname(path))
+    expect_error(.cp_map(.cp_graph2(), .cache.path = path,
+                         .cache.persist = persist),
+                 "Cannot create .cache.path", fixed = TRUE)
+  }
+})
+
+test_that("R3: a write folder cleanup cannot delete stays recorded and is reported", {
+  skip_if_not(.cp_can_make_readonly(),
+              "file permissions cannot make a folder read-only here (Windows, or running as root)")
+  cube <- .cp_cube()
+  wd <- withr::local_tempdir()
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = wd)
+  sdir <- o@config$.cache.write.dirs$path
+  Sys.chmod(wd, "0555")
+  withr::defer(Sys.chmod(wd, "0755"))
+
+  msgs <- testthat::capture_messages(cl <- tdr_cache_cleanup(o))
+  expect_true(dir.exists(sdir))
+  expect_true(any(grepl("Could not delete", msgs, fixed = TRUE)))
+  expect_true(any(grepl("Removed 0 session-scoped write folder(s)", msgs, fixed = TRUE)))
+  expect_identical(cl@config$.cache.write.dirs, o@config$.cache.write.dirs)
+  expect_identical(cl@cellmap, o@cellmap)
+  expect_true(sdir %in% .tdr_cleanup_env$registered_dirs)
+
+  # Same for a non-persisted cache root
+  obj <- .cp_map(.cp_graph2(), .cache.path = withr::local_tempdir())
+  root <- obj@config$.cache.root
+  Sys.chmod(dirname(root), "0555")
+  withr::defer(Sys.chmod(dirname(root), "0755"))
+  expect_message(tdr_cache_cleanup(obj), "Could not delete cache directory",
+                 fixed = TRUE)
+  expect_true(dir.exists(root))
+  expect_true(root %in% .tdr_cleanup_env$registered_dirs)
+})
