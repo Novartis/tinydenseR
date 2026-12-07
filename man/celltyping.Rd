@@ -3,7 +3,7 @@
 \name{celltyping}
 \alias{celltyping}
 \alias{celltyping.TDRObj}
-\title{Manually assign cell type labels to clusters}
+\title{Assign cell type labels to landmarks}
 \usage{
 celltyping(x, ...)
 
@@ -18,8 +18,8 @@ celltyping(x, ...)
 )
 }
 \arguments{
-\item{x}{A \code{\linkS4class{TDRObj}}, Seurat, SingleCellExperiment, or HDF5AnnData
-(anndataR) object.}
+\item{x}{A \code{\linkS4class{TDRObj}}, or a Seurat, SingleCellExperiment
+or SummarizedExperiment object holding one.}
 
 \item{...}{Additional arguments passed to methods.}
 
@@ -38,8 +38,12 @@ one element.
 A named character vector where \code{names()} are the original cell
 IDs (before the \code{paste0(sample, "_", ...)} prefix added by
 tinydenseR) and values are cell-type labels.  The vector must cover
-\strong{all} cells across all samples; landmark-only labels are extracted
-automatically.  Duplicate names are not allowed.
+\strong{all} cells across all samples; only the labels of landmark cells
+are used, as the landmark annotation (see "Cell-level labels" in
+Details).  Cell IDs must be
+unique within each sample; if they repeat across samples (for example
+cytometry event numbers), the vector must be ordered by sample, in
+the order of the samples in the object.
 }
 }}
 
@@ -93,20 +97,30 @@ If \code{get.lm()} has been run, any existing
 \code{NULL}) with a warning.
 }
 \description{
-This function allows manual annotation of clusters by mapping one or more
-clusters to biologically meaningful cell type labels. This is particularly
-useful in cytometry experiments, where there typically is a larger number of
-cells and lineage marker-based hierarchical analysis is common.
+Sets the active cell type annotation of the landmarks, in one of two ways:
+\itemize{
+\item \strong{Mode A — cluster map}: map one or more landmark clusters to
+each cell type label.  Useful when cell types are defined by expert
+annotation of clusters, as is common in cytometry with lineage-marker
+hierarchies.
+\item \strong{Mode B — per-cell labels}: supply a label for every cell
+(for example from an existing annotation); the labels of the
+landmark cells become the landmark annotation.
+}
+Each call stores the result as a named solution and makes it the active
+one; switch between stored solutions with
+\code{\link{set_active_celltyping}}.
 }
 \details{
 \code{celltyping()} can be called at any point in the pipeline — before or
 after \code{\link{get.map}}.
-When called \strong{after} \code{get.map()}, it automatically refreshes all
-celltyping-dependent downstream slots (cell-level IDs, composition matrices,
-and the summary heatmap) without re-reading expression data or re-running
-the UMAP transform.  Any existing \code{get.lm()} results that depend on
+When called \strong{after} \code{get.map()}, it automatically refreshes the
+celltyping-dependent downstream slots (cell-level labels and composition
+matrices) without re-reading expression data or re-running the UMAP
+transform.  Any existing \code{get.lm()} results that depend on
 celltyping are invalidated with a warning so the user can re-run
-\code{get.lm()}.
+\code{get.lm()}, and existing \code{get.pbDE()} / \code{get.markerDE()}
+results computed from celltyping are flagged as possibly stale.
 
 Manual cell type annotation is useful when:
 \itemize{
@@ -117,10 +131,20 @@ Manual cell type annotation is useful when:
 
 Cell type labels assigned here will be used in downstream analyses:
 \itemize{
-\item \code{\link{get.map}} propagates labels to all cells via nearest landmarks
+\item \code{\link{get.map}} transfers landmark labels to all cells
 \item \code{\link{get.lm}} enables cell-type-level differential density testing in traditional analysis
 \item \code{\link{get.pbDE}} enables cell-type-specific pseudobulk differential expression analysis
 }
+
+\strong{Cell-level labels.}  In both modes the annotation is set at the
+landmark level.  Every cell's label (\code{get.map()}, or the refresh
+after it) is then derived from the landmark labels by confidence-weighted
+voting over the cell's fuzzy-graph connections to landmarks; cells below
+the label-confidence threshold (\code{.label.confidence} of
+\code{get.map()}) are labelled \code{"..low.confidence.."}.  In Mode B,
+therefore, the supplied per-cell labels are \strong{not} kept as given:
+they define the landmark labels, from which every cell's label —
+including that of the landmark cells themselves — is re-derived.
 }
 \examples{
 \dontrun{
@@ -155,5 +179,7 @@ lm.cells <- celltyping(lm.cells, cell_labels)
 \code{\link{get.map}} for automatic cell typing with symphony reference objects,
 \code{\link{lm.cluster}} for the clustering that produces cluster IDs used here,
 \code{\link{import_cell_annotations}} for automatic multi-column ingestion of
-cell-level annotations from metadata
+cell-level annotations from metadata,
+\code{\link{set_active_celltyping}} and
+\code{\link{list_celltyping_solutions}} for stored solutions
 }
