@@ -853,3 +853,86 @@ test_that("R2: build and relabel writes never replace an existing file", {
   )
   expect_identical(readRDS(first), 1:3)
 })
+
+# ── No delete path ever removes a persisted folder ──────────────────────
+
+test_that("R2: an in-memory re-map of a persisted cube drops its cache root; cleanup cannot delete the cube", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  mem <- .cp_map(cube, .cache.on.disk = FALSE)
+  expect_null(mem@config$.cache.root)
+  expect_null(mem@config$.cache.persist)
+  mem2 <- suppressMessages(tdr_cache_cleanup(mem))
+  expect_true(dir.exists(root))
+  expect_identical(.cp_md5_dir(root), md5)
+  expect_identical(.cp_read_cellmap(cube), .cp_read_cellmap(mem))
+})
+
+test_that("R2: persisted run folders and persistent write folders carry the marker; others do not", {
+  cube <- .cp_cube()
+  expect_true(file.exists(file.path(cube@config$.cache.root, ".tdr_persisted")))
+  wd <- withr::local_tempdir()
+  s <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = wd)
+  p <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = wd, .cache.persist = TRUE)
+  expect_false(file.exists(file.path(s@config$.cache.write.dirs$path, ".tdr_persisted")))
+  expect_true(file.exists(file.path(p@config$.cache.write.dirs$path, ".tdr_persisted")))
+  obj <- .cp_map(.cp_graph2())
+  expect_false(file.exists(file.path(obj@config$.cache.root, ".tdr_persisted")))
+  tdr_cache_cleanup(obj) |> suppressMessages()
+})
+
+test_that("R2: tdr_cache_cleanup() refuses to delete a persisted folder even from a non-persisted object", {
+  cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
+  foreign <- cube
+  foreign@config$.cache.persist <- NULL
+  expect_error(tdr_cache_cleanup(foreign), "will not delete", fixed = TRUE)
+  expect_identical(.cp_md5_dir(root), md5)
+  # Same when the root is only derived from the path strings
+  foreign@config$.cache.root <- NULL
+  expect_error(tdr_cache_cleanup(foreign), "will not delete", fixed = TRUE)
+  expect_identical(.cp_md5_dir(root), md5)
+})
+
+test_that("R2: session-end cleanup never deletes a folder that is, contains or lies inside a persisted one", {
+  skip_on_cran()
+  d <- withr::local_tempdir()
+  out <- .cp_rscript(sprintf('
+    d <- %s
+    mk <- function(...) { p <- file.path(d, ...); dir.create(p, recursive = TRUE); p }
+    marked  <- mk("marked");  tinydenseR:::.tdr_cache_write_marker(marked)
+    parent  <- mk("parent");  tinydenseR:::.tdr_cache_write_marker(mk("parent", "child"))
+    inside  <- mk("marked", "inner")
+    plain   <- mk("plain")
+    for (x in c(marked, parent, inside, plain)) {
+      file.create(file.path(x, "f.rds"))
+      tinydenseR:::.tdr_cache_register_cleanup(x)
+    }
+    cat("REGISTERED\\n")
+  ', deparse(d)))
+  expect_true("REGISTERED" %in% out)
+  expect_true(file.exists(file.path(d, "marked", "f.rds")))
+  expect_true(file.exists(file.path(d, "parent", "f.rds")))
+  expect_true(file.exists(file.path(d, "parent", "child", ".tdr_persisted")))
+  expect_true(file.exists(file.path(d, "marked", "inner", "f.rds")))
+  expect_false(dir.exists(file.path(d, "plain")))
+})
+
+test_that("R2: persisted-object cleanup keeps a session-scoped write folder that contains a persisted one", {
+  cube <- .cp_cube()
+  wd <- withr::local_tempdir()
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = wd)
+  sdir <- o@config$.cache.write.dirs$path
+  dir.create(file.path(sdir, "nested"))
+  .tdr_cache_write_marker(file.path(sdir, "nested"))
+  msgs <- testthat::capture_messages(cl <- tdr_cache_cleanup(o))
+  expect_true(dir.exists(sdir))
+  expect_true(any(grepl("persisted", msgs[grepl(sdir, msgs, fixed = TRUE)])))
+  expect_identical(cl@config$.cache.write.dirs, o@config$.cache.write.dirs)
+  expect_identical(cl@cellmap, o@cellmap)
+})

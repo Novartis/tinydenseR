@@ -958,6 +958,7 @@ get.map.TDRObj <-
         .map_done <- FALSE
         on.exit(if (!.map_done) unlink(.run_cache_dir, recursive = TRUE),
                 add = TRUE)
+        .tdr_cache_write_marker(.run_cache_dir)
       }
       .tdr_cache_sweep_orphans(.run_cache_dir)
       if (!isTRUE(x = .cache.persist)) {
@@ -1441,6 +1442,9 @@ get.map.TDRObj <-
       .tdr.obj@cellmap$celltyping$ids  <- cell.celltyping
       .tdr.obj@cellmap$nearest.lm      <- cell.nlmn
       .tdr.obj@cellmap$fuzzy.graphs    <- cell.fg
+      # Nothing of this run is on disk: forget any earlier run's folder so
+      # tdr_cache_cleanup() cannot delete it.
+      .tdr.obj@config$.cache.root      <- NULL
     }
     
     # Persistence state belongs to the run just built; a re-map without

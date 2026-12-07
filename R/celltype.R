@@ -461,6 +461,7 @@ celltyping.TDRObj <-
     )
     write_done <- FALSE
     on.exit(if (!write_done) unlink(write_dir, recursive = TRUE), add = TRUE)
+    if (isTRUE(.cache.persist)) .tdr_cache_write_marker(write_dir)
   }
   
   sample_names <- names(.tdr.obj@cells)

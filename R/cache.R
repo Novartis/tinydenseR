@@ -33,6 +33,49 @@
 # Current schema version — bump when cache format changes
 .TDR_CACHE_SCHEMA_VERSION <- 3L
 
+# Marker file written into every persisted run folder and every persistent
+# write folder.  No tinydenseR delete path removes a folder that is, contains
+# or lies inside a folder holding this marker.
+.TDR_PERSIST_MARKER <- ".tdr_persisted"
+
+#' Mark a folder as persisted (write-once, never deleted by tinydenseR)
+#'
+#' @param dir Existing folder.
+#' @return Invisible \code{NULL}.
+#' @keywords internal
+.tdr_cache_write_marker <- function(dir) {
+  writeLines(
+    c("tinydenseR persisted cache: write-once; tinydenseR never modifies or",
+      "deletes this folder. Remove it manually only if no saved object uses it."),
+    file.path(dir, .TDR_PERSIST_MARKER)
+  )
+  invisible(NULL)
+}
+
+#' Is a folder protected from deletion by the persisted-cache marker?
+#'
+#' \code{TRUE} if \code{dir} or any of its ancestors holds the marker, or
+#' if any folder below \code{dir} does.
+#'
+#' @param dir Folder path.
+#' @return Logical scalar.
+#' @keywords internal
+.tdr_cache_is_protected <- function(dir) {
+  if (is.null(dir) || !is.character(dir) || length(dir) != 1L ||
+      is.na(dir) || !dir.exists(dir)) {
+    return(FALSE)
+  }
+  d <- normalizePath(dir, winslash = "/", mustWork = TRUE)
+  repeat {
+    if (file.exists(file.path(d, .TDR_PERSIST_MARKER))) return(TRUE)
+    parent <- dirname(d)
+    if (identical(parent, d)) break
+    d <- parent
+  }
+  length(list.files(dir, pattern = "^\\.tdr_persisted$", recursive = TRUE,
+                    all.files = TRUE)) > 0L
+}
+
 # ── Package-private environment for session-end cleanup ──────────────
 # A strong-referenced environment that lives for the duration of the R
 # session.  reg.finalizer(..., onexit = TRUE) is attached to it once
@@ -62,7 +105,9 @@
       f = function(env) {
         dirs <- env$registered_dirs
         for (d in dirs) {
-          if (dir.exists(d)) {
+          protected <- tryCatch(.tdr_cache_is_protected(d),
+                                error = function(e) TRUE)
+          if (dir.exists(d) && !isTRUE(protected)) {
             unlink(d, recursive = TRUE, force = TRUE)
           }
         }
@@ -714,6 +759,11 @@ tdr_cache_cleanup <- function(.tdr.obj) {
     }
   }
   
+  if (!is.null(cache_root) && .tdr_cache_is_protected(cache_root)) {
+    stop("tdr_cache_cleanup() will not delete '", cache_root, "': it is, ",
+         "contains or lies inside a persisted tinydenseR cache, which is ",
+         "write-once (see ?get.map). Nothing was deleted.", call. = FALSE)
+  }
   if (!is.null(cache_root) && dir.exists(cache_root)) {
     unlink(cache_root, recursive = TRUE)
     .tdr_cache_deregister(cache_root)
@@ -744,6 +794,9 @@ tdr_cache_cleanup <- function(.tdr.obj) {
   removed <- rec$path[!rec$persist]
   kept    <- rec$path[rec$persist]
 
+  guarded <- removed[vapply(removed, .tdr_cache_is_protected, logical(1))]
+  removed <- setdiff(removed, guarded)
+
   for (d in removed) {
     if (dir.exists(d)) unlink(d, recursive = TRUE)
     .tdr_cache_deregister(d)
@@ -764,7 +817,7 @@ tdr_cache_cleanup <- function(.tdr.obj) {
     }
   }
 
-  rec <- rec[rec$persist, , drop = FALSE]
+  rec <- rec[rec$persist | rec$path %in% guarded, , drop = FALSE]
   .tdr.obj@config$.cache.write.dirs <- if (nrow(rec) > 0L) rec else NULL
 
   message("Persisted cache kept (write-once, never deleted by ",
@@ -774,6 +827,11 @@ tdr_cache_cleanup <- function(.tdr.obj) {
   if (length(kept) > 0L) {
     message("Kept ", length(kept), " persisted write folder(s): ",
             paste(kept, collapse = ", "))
+  }
+  if (length(guarded) > 0L) {
+    message("Kept ", length(guarded), " session-scoped write folder(s) that ",
+            "contain or lie inside a persisted cache: ",
+            paste(guarded, collapse = ", "))
   }
   if (length(cleared) > 0L) {
     message("Cleared cell-level ", paste(cleared, collapse = " and "),
