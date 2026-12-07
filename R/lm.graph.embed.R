@@ -1282,10 +1282,16 @@ get.map.TDRObj <-
           )
           
           if(!is.null(x = res2$cell.celltyping)){
+            # Reference-based labels go to their own folder, which in-place
+            # relabelling of a non-persisted cache never rewrites.
             smpl.cache.records$celltyping <- .tdr_cache_write_new(
               object = res2$cell.celltyping,
               cache_dir = .run_cache_dir,
-              slot_name = "celltyping",
+              slot_name = if (is.null(x = .tdr.obj@integration$symphony.obj)) {
+                "celltyping"
+              } else {
+                "celltyping.ref"
+              },
               sample_name = smpl.name,
               .hint = .tdr_cache_build_hint())
           }
@@ -1451,6 +1457,21 @@ get.map.TDRObj <-
     # .cache.persist yields a non-persisted object.
     .tdr.obj@config$.cache.write.dirs <- NULL
     .tdr.obj@config$.cache.persist <- if (isTRUE(x = .cache.persist)) TRUE
+    
+    # Reference-based (Symphony kNN) cell-level labels cannot be re-derived
+    # from landmark labels; keep them so set_active_celltyping() can restore
+    # them exactly while the landmark solution is unchanged.
+    if (!is.null(.tdr.obj@cellmap$celltyping$solutions)) {
+      .tdr.obj@cellmap$celltyping$solutions <- NULL
+    }
+    if (!is.null(x = .tdr.obj@integration$symphony.obj) &&
+        !is.null(x = .tdr.obj@cellmap$celltyping$ids)) {
+      .tdr.obj@cellmap$celltyping$solutions <- stats::setNames(
+        list(list(landmark = .tdr.obj@landmark.annot$celltyping$ids,
+                  ids      = .tdr.obj@cellmap$celltyping$ids)),
+        .celltype.col.name
+      )
+    }
     
     # ── Compute cell.count / cell.perc from streaming counts ──
     .tdr.obj@density$composition$clustering$cell.count <-

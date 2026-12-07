@@ -936,3 +936,91 @@ test_that("R2: persisted-object cleanup keeps a session-scoped write folder that
   expect_identical(cl@config$.cache.write.dirs, o@config$.cache.write.dirs)
   expect_identical(cl@cellmap, o@cellmap)
 })
+
+# ── Reference (Symphony) solutions: switching back restores kNN labels ───
+
+test_that("set_active_celltyping() restores reference per-cell labels exactly in every cache mode", {
+  d <- .cp_cells_dir
+  fx <- .cp_build_symphony(cells_dir = d)
+  for (mode in c("memory", "disk", "persisted")) {
+    cube_dir <- withr::local_tempdir()
+    obj <- switch(mode,
+      memory    = .cp_map_symphony(fx, .cache.on.disk = FALSE),
+      disk      = .cp_map_symphony(fx),
+      persisted = .cp_map_symphony(fx, .cache.persist = TRUE,
+                                   .cache.path = cube_dir)
+    )
+    l0 <- .tdr_get_map_slot_all(obj, "celltyping")
+    comp0 <- obj@density$composition$celltyping
+    wd <- withr::local_tempdir()
+    wpath <- if (mode == "persisted") wd
+
+    cls <- levels(obj@landmark.annot$clustering$ids)
+    o2 <- celltyping(obj, list(All = cls), .name = "manual", .verbose = FALSE,
+                     .cache.path = wpath)
+    expect_false(identical(.tdr_get_map_slot_all(o2, "celltyping"), l0),
+                 label = mode)
+
+    o3 <- set_active_celltyping(o2, "cell_type", .verbose = FALSE)
+    expect_identical(.tdr_get_map_slot_all(o3, "celltyping"), l0, label = mode)
+    expect_identical(o3@density$composition$celltyping, comp0, label = mode)
+    if (mode != "memory") {
+      # Restored from the reference files written by get.map(): no new write
+      expect_identical(o3@cellmap$celltyping$ids, obj@cellmap$celltyping$ids,
+                       label = mode)
+    }
+    if (mode == "disk") tdr_cache_cleanup(o3) |> suppressMessages()
+  }
+})
+
+test_that("reference per-cell labels survive in-place rewrites of a non-persisted cache", {
+  fx <- .cp_build_symphony(cells_dir = .cp_cells_dir)
+  obj <- .cp_map_symphony(fx)
+  l0 <- .tdr_get_map_slot_all(obj, "celltyping")
+  cls <- levels(obj@landmark.annot$clustering$ids)
+  o2 <- celltyping(obj, list(All = cls), .name = "manual", .verbose = FALSE)
+  o2 <- celltyping(o2, list(Other = cls), .name = "manual2", .verbose = FALSE)
+  o3 <- set_active_celltyping(o2, "cell_type", .verbose = FALSE)
+  expect_identical(.tdr_get_map_slot_all(o3, "celltyping"), l0)
+  tdr_cache_cleanup(o3) |> suppressMessages()
+})
+
+test_that("a reference solution overwritten at landmark level is re-derived, not restored", {
+  fx <- .cp_build_symphony(cells_dir = .cp_cells_dir)
+  obj <- .cp_map_symphony(fx, .cache.on.disk = FALSE)
+  cls <- levels(obj@landmark.annot$clustering$ids)
+  o2 <- celltyping(obj, list(All = cls), .name = "cell_type", .verbose = FALSE)
+  o3 <- set_active_celltyping(o2, "cell_type", .verbose = FALSE)
+  expect_true(.cp_consistent(o3, "celltyping"))
+  expect_true(all(unlist(.tdr_get_map_slot_all(o3, "celltyping")) %in%
+                    c("All", "..low.confidence..")))
+})
+
+test_that("reference solution files are validated, relocated and cleaned up with the cache", {
+  fx <- .cp_build_symphony(cells_dir = .cp_cells_dir)
+  cube <- .cp_map_symphony(fx, .cache.persist = TRUE,
+                           .cache.path = withr::local_tempdir())
+  root <- cube@config$.cache.root
+  expect_true(dir.exists(file.path(root, "celltyping.ref")))
+  l0 <- .tdr_get_map_slot_all(cube, "celltyping")
+
+  dest <- withr::local_tempdir()
+  file.copy(root, dest, recursive = TRUE)
+  moved <- suppressMessages(tdr_cache_relocate(cube, file.path(dest, basename(root))))
+  cls <- levels(moved@landmark.annot$clustering$ids)
+  o2 <- celltyping(moved, list(All = cls), .name = "manual", .verbose = FALSE,
+                   .cache.path = withr::local_tempdir())
+  unlink(file.path(root, "celltyping.ref"), recursive = TRUE)
+  o3 <- set_active_celltyping(o2, "cell_type", .verbose = FALSE)
+  expect_identical(.tdr_get_map_slot_all(o3, "celltyping"), l0)
+
+  broken <- celltyping(cube, list(All = cls), .name = "manual",
+                       .verbose = FALSE, .cache.path = withr::local_tempdir())
+  # Only the stored reference files are missing now ($ids is in the write folder)
+  expect_error(tdr_cache_validate(broken, .verbose = FALSE),
+               "MISSING: celltyping.ref:cell_type/", fixed = TRUE)
+
+  obj <- .cp_map_symphony(fx)
+  cl <- suppressMessages(tdr_cache_cleanup(obj))
+  expect_null(cl@cellmap$celltyping$solutions)
+})

@@ -623,6 +623,12 @@ tdr_cache_validate <- function(.tdr.obj,
     nearest.lm   = .tdr.obj@cellmap$nearest.lm,
     fuzzy.graphs = .tdr.obj@cellmap$fuzzy.graphs
   )
+  sols <- .tdr.obj@cellmap$celltyping$solutions
+  if (length(sols) > 0L) {
+    slot_lists <- c(slot_lists, stats::setNames(
+      lapply(sols, `[[`, "ids"), paste0("celltyping.ref:", names(sols))
+    ))
+  }
   
   n_ok      <- 0L
   n_missing <- 0L
@@ -773,6 +779,9 @@ tdr_cache_cleanup <- function(.tdr.obj) {
   # Clear path strings from cellmap
   .tdr.obj@cellmap$clustering$ids  <- NULL
   .tdr.obj@cellmap$celltyping$ids  <- NULL
+  if (!is.null(.tdr.obj@cellmap$celltyping$solutions)) {
+    .tdr.obj@cellmap$celltyping$solutions <- NULL
+  }
   .tdr.obj@cellmap$nearest.lm      <- NULL
   .tdr.obj@cellmap$fuzzy.graphs    <- NULL
   .tdr.obj@config$.cache.root      <- NULL
@@ -1043,7 +1052,12 @@ tdr_cache_relocate <- function(x, .new.root) {
     nearest.lm   = relocate_list(x@cellmap$nearest.lm, "nearest.lm"),
     fuzzy.graphs = relocate_list(x@cellmap$fuzzy.graphs, "fuzzy.graphs")
   )
-  problems <- unlist(lapply(res, `[[`, "problems"), use.names = FALSE)
+  sols <- x@cellmap$celltyping$solutions
+  sol_res <- lapply(stats::setNames(names(sols), names(sols)), function(nm) {
+    relocate_list(sols[[nm]]$ids, paste0("celltyping.ref:", nm))
+  })
+  problems <- unlist(lapply(c(res, sol_res), `[[`, "problems"),
+                     use.names = FALSE)
   if (length(problems) > 0L) {
     stop("Cannot relocate the cache to '", new_root, "' (\n  ",
          paste(problems, collapse = "\n  "),
@@ -1062,6 +1076,9 @@ tdr_cache_relocate <- function(x, .new.root) {
   }
   if (!is.null(x@cellmap$fuzzy.graphs)) {
     x@cellmap$fuzzy.graphs <- res$fuzzy.graphs$lst
+  }
+  for (nm in names(sol_res)) {
+    x@cellmap$celltyping$solutions[[nm]]$ids <- sol_res[[nm]]$lst
   }
   x@config$.cache.root <- new_root
   message("Relocated cache root: ", old_root, " -> ", new_root)

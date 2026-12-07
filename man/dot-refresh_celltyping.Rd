@@ -8,7 +8,8 @@
   .tdr.obj,
   .verbose = FALSE,
   .cache.path = NULL,
-  .cache.persist = FALSE
+  .cache.persist = FALSE,
+  .restore = NULL
 )
 }
 \arguments{
@@ -18,6 +19,10 @@ already set to the new values.}
 \item{.verbose}{Logical; print progress messages.}
 
 \item{.cache.path, .cache.persist}{Passed to \code{.relabel_cellmap()}.}
+
+\item{.restore}{\code{NULL}, or stored cell-level labels (per-sample
+list of labels or path strings) to make active instead of re-deriving
+them from the landmark labels.}
 }
 \value{
 The modified \code{.tdr.obj}.

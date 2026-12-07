@@ -670,10 +670,14 @@ celltyping.TDRObj <-
 #'   already set to the new values.
 #' @param .verbose Logical; print progress messages.
 #' @param .cache.path,.cache.persist Passed to \code{.relabel_cellmap()}.
+#' @param .restore \code{NULL}, or stored cell-level labels (per-sample
+#'   list of labels or path strings) to make active instead of re-deriving
+#'   them from the landmark labels.
 #' @return The modified \code{.tdr.obj}.
 #' @keywords internal
 .refresh_celltyping <- function(.tdr.obj, .verbose = FALSE,
-                                .cache.path = NULL, .cache.persist = FALSE) {
+                                .cache.path = NULL, .cache.persist = FALSE,
+                                .restore = NULL) {
   
   # --- Cell-level IDs & composition (only if get.map() has run) ---
   if (!is.null(.tdr.obj@density$norm)) {
@@ -682,9 +686,13 @@ celltyping.TDRObj <-
       message("-> get.map() results detected; refreshing cell-level celltype IDs and composition...")
     }
     
-    .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping", .verbose = .verbose,
-                                 .cache.path = .cache.path,
-                                 .cache.persist = .cache.persist)
+    if (is.null(.restore)) {
+      .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping", .verbose = .verbose,
+                                   .cache.path = .cache.path,
+                                   .cache.persist = .cache.persist)
+    } else {
+      .tdr.obj@cellmap$celltyping$ids <- .restore
+    }
     .tdr.obj <- .recompute_composition(.tdr.obj, .annot.type = "celltyping")
     
     if (isTRUE(.verbose)) {
@@ -707,6 +715,13 @@ celltyping.TDRObj <-
 #'
 #' Switches the active celltyping to a previously stored solution and
 #' refreshes all celltyping-dependent downstream slots.
+#'
+#' Cell-level labels are re-derived from the landmark labels, except for a
+#' solution created by \code{get.map(.ref.obj = )} (Symphony reference):
+#' its cell-level labels come from the reference, not from the landmarks,
+#' so the labels assigned by \code{get.map()} are restored exactly (as long
+#' as that landmark-level solution has not been overwritten).  Restoring
+#' writes no files, so a persisted object needs no write folder for it.
 #'
 #' @param x A \code{\linkS4class{TDRObj}}, Seurat, SingleCellExperiment, or HDF5AnnData
 #'   (anndataR) object.
@@ -743,9 +758,16 @@ set_active_celltyping.TDRObj <-
     }
     
     .tdr.obj@landmark.annot$celltyping$ids <- stored
+    # A reference-based solution (get.map(.ref.obj = )) whose landmark labels
+    # are unchanged gets its original cell-level labels back.
+    ref.sol <- .tdr.obj@cellmap$celltyping$solutions[[.column.name]]
+    restore <- if (!is.null(ref.sol) && identical(ref.sol$landmark, stored)) {
+      ref.sol$ids
+    }
     .tdr.obj <- .refresh_celltyping(.tdr.obj, .verbose = .verbose,
                                     .cache.path = wargs$path,
-                                    .cache.persist = wargs$persist)
+                                    .cache.persist = wargs$persist,
+                                    .restore = restore)
     
     return(.tdr.obj)
   }

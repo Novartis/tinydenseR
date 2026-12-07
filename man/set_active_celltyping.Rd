@@ -57,3 +57,11 @@ Updated object with the selected celltyping as active \code{$ids}.
 Switches the active celltyping to a previously stored solution and
 refreshes all celltyping-dependent downstream slots.
 }
+\details{
+Cell-level labels are re-derived from the landmark labels, except for a
+solution created by \code{get.map(.ref.obj = )} (Symphony reference):
+its cell-level labels come from the reference, not from the landmarks,
+so the labels assigned by \code{get.map()} are restored exactly (as long
+as that landmark-level solution has not been overwritten).  Restoring
+writes no files, so a persisted object needs no write folder for it.
+}
