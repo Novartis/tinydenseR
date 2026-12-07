@@ -1024,3 +1024,29 @@ test_that("reference solution files are validated, relocated and cleaned up with
   cl <- suppressMessages(tdr_cache_cleanup(obj))
   expect_null(cl@cellmap$celltyping$solutions)
 })
+
+# ── Sample names that differ only in letter case ────────────────────────
+
+test_that("get.map() refuses on-disk caching of sample names that differ only in case", {
+  g <- .cp_graph2()
+  nm <- c("DonorA", "donora", "C", "D")
+  cells <- stats::setNames(g@cells, nm)
+  meta <- data.frame(row.names = nm, group = c("A", "B", "A", "B"))
+  h <- setup.tdr.obj(.cells = cells, .meta = meta, .markers = g@config$markers,
+                     .assay.type = "cyto", .verbose = FALSE) |>
+    get.landmarks(.verbose = FALSE, .seed = 42) |>
+    get.graph(.k = 5, .scale = FALSE, .seed = 42, .verbose = FALSE)
+
+  for (persist in c(FALSE, TRUE)) {
+    parent <- withr::local_tempdir()
+    expect_error(
+      .cp_map(h, .cache.path = parent, .cache.persist = persist),
+      "Sample names that differ only in letter case cannot be cached on disk: 'DonorA' / 'donora'.",
+      fixed = TRUE
+    )
+    expect_length(list.files(parent, all.files = TRUE, no.. = TRUE), 0L)
+  }
+  # In memory there is no file to collide: unchanged behaviour
+  mem <- .cp_map(h, .cache.on.disk = FALSE)
+  expect_identical(names(mem@cellmap$clustering$ids), nm)
+})

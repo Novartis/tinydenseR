@@ -847,6 +847,21 @@ get.map.TDRObj <-
       }
     }
     
+    # Cache files are named after samples: names that differ only in case
+    # would share one file on case-insensitive file systems.
+    if (isTRUE(.cache.on.disk)) {
+      smpl.nm <- names(.tdr.obj@cells)
+      clash <- duplicated(tolower(smpl.nm)) |
+        duplicated(tolower(smpl.nm), fromLast = TRUE)
+      if (any(clash)) {
+        stop("Sample names that differ only in letter case cannot be cached ",
+             "on disk: ", paste0("'", smpl.nm[clash], "'", collapse = " / "),
+             ". Their cache files would collide on case-insensitive file ",
+             "systems (macOS, Windows, Windows file shares). Rename the ",
+             "samples, or use .cache.on.disk = FALSE.")
+      }
+    }
+    
     # R CMD check appeasement for non-standard evaluation in dplyr and collapse
     ref.idx <- N <- cell.pop <- id <- value <- ri <- i <- j <- landmark <- cell <- label <- x <- confidence <-
       NULL
