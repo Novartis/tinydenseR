@@ -34,9 +34,9 @@ identifying sample membership.}
 \item{.celltype.vec}{Character(1) or \code{NULL}.  If non-NULL, the
 name of a column in \code{.cell.meta} that should be set as the
 active \code{$ids} after import.  If \code{NULL} (or not among the
-imported columns), the prior active \code{$ids} is kept; when
-\code{get.map()} has already run, the cell-level celltyping labels and
-composition matrices are restored to match it.}
+imported columns), the prior active \code{$ids} is kept and the
+cell-level celltyping labels and composition matrices are left
+unchanged.}
 
 \item{.verbose}{Logical (default \code{TRUE}).  If \code{TRUE}, prints
 a message listing the imported columns.}
@@ -71,9 +71,11 @@ between solutions with \code{\link{set_active_celltyping}}.
 }
 \details{
 This function is designed to be called after \code{\link{get.graph}}
-and \strong{before} \code{\link{get.map}} in the pipeline.  Because
-\code{get.map()} has not yet run, \code{.refresh_celltyping()} inside
-each \code{celltyping()} call is a no-op, making the loop efficient.
+and \strong{before} \code{\link{get.map}} in the pipeline, but it can
+also be used after \code{get.map()}.  Columns are imported as
+landmark-level solutions only; cell-level celltyping labels and
+composition matrices are re-derived at most once, and only when
+\code{.celltype.vec} activates an imported column.
 }
 \section{Column selection criteria}{
 

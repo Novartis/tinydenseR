@@ -161,34 +161,7 @@ celltyping.TDRObj <-
     
     wargs <- .tdr_cache_check_write_args(.tdr.obj, .cache.path, .cache.persist)
     
-    # Default name based on mode
-    if (is.null(.name)) {
-      .name <- if (is.list(.celltyping.map)) {
-        paste0("manual.", format(Sys.time(), "%Y%m%d.%H%M%S"))
-      } else {
-        paste0("labels.", format(Sys.time(), "%Y%m%d.%H%M%S"))
-      }
-    }
-    if (.name == "ids") {
-      stop("'.name' cannot be 'ids' (reserved for the active solution).")
-    }
-    
-    # ── Mode dispatch ────────────────────────────────────────────────
-    if (is.list(.celltyping.map)) {
-      # → Mode A: cluster-to-label mapping (existing behavior)
-      .tdr.obj <- .celltyping_mode_a(.tdr.obj, .celltyping.map)
-    } else if (is.character(.celltyping.map) && !is.null(names(.celltyping.map))) {
-      # → Mode B: per-cell labels (new path)
-      .tdr.obj <- .celltyping_mode_b(.tdr.obj, .celltyping.map)
-    } else {
-      stop("`.celltyping.map` must be either:\n",
-           "  - A named list (cluster->label mapping), or\n",
-           "  - A named character vector (cell->label mapping).")
-    }
-    
-    # Store as named solution
-    .tdr.obj@landmark.annot$celltyping[[.name]] <-
-      .tdr.obj@landmark.annot$celltyping$ids
+    .tdr.obj <- .celltyping_add_solution(.tdr.obj, .celltyping.map, .name)
     
     # Refresh all celltyping-dependent slots (shared by both modes)
     .tdr.obj <- .refresh_celltyping(.tdr.obj, .verbose = .verbose,
@@ -198,6 +171,50 @@ celltyping.TDRObj <-
     return(.tdr.obj)
     
   }
+
+#' Add a landmark-level celltyping solution and make it the active \code{$ids}
+#'
+#' The landmark-level part of \code{celltyping()}: validates the map,
+#' sets \code{@landmark.annot$celltyping$ids} and stores it under
+#' \code{.name}.  Cell-level labels and composition are not touched; the
+#' caller refreshes them (or restores the previous \code{$ids}).
+#'
+#' @param .tdr.obj A TDRObj.
+#' @param .celltyping.map,.name See \code{\link{celltyping}}.
+#' @return The modified \code{.tdr.obj}.
+#' @keywords internal
+.celltyping_add_solution <- function(.tdr.obj, .celltyping.map, .name = NULL) {
+  # Default name based on mode
+  if (is.null(.name)) {
+    .name <- if (is.list(.celltyping.map)) {
+      paste0("manual.", format(Sys.time(), "%Y%m%d.%H%M%S"))
+    } else {
+      paste0("labels.", format(Sys.time(), "%Y%m%d.%H%M%S"))
+    }
+  }
+  if (.name == "ids") {
+    stop("'.name' cannot be 'ids' (reserved for the active solution).")
+  }
+  
+  # ── Mode dispatch ────────────────────────────────────────────────
+  if (is.list(.celltyping.map)) {
+    # → Mode A: cluster-to-label mapping (existing behavior)
+    .tdr.obj <- .celltyping_mode_a(.tdr.obj, .celltyping.map)
+  } else if (is.character(.celltyping.map) && !is.null(names(.celltyping.map))) {
+    # → Mode B: per-cell labels (new path)
+    .tdr.obj <- .celltyping_mode_b(.tdr.obj, .celltyping.map)
+  } else {
+    stop("`.celltyping.map` must be either:\n",
+         "  - A named list (cluster->label mapping), or\n",
+         "  - A named character vector (cell->label mapping).")
+  }
+  
+  # Store as named solution
+  .tdr.obj@landmark.annot$celltyping[[.name]] <-
+    .tdr.obj@landmark.annot$celltyping$ids
+  
+  .tdr.obj
+}
 
 # ──────────────────────────────────────────────────────────────────────
 # Mode A: cluster-to-label mapping (original behavior)
@@ -745,9 +762,11 @@ set_active_celltyping.TDRObj <-
 #' between solutions with \code{\link{set_active_celltyping}}.
 #'
 #' This function is designed to be called after \code{\link{get.graph}}
-#' and \strong{before} \code{\link{get.map}} in the pipeline.  Because
-#' \code{get.map()} has not yet run, \code{.refresh_celltyping()} inside
-#' each \code{celltyping()} call is a no-op, making the loop efficient.
+#' and \strong{before} \code{\link{get.map}} in the pipeline, but it can
+#' also be used after \code{get.map()}.  Columns are imported as
+#' landmark-level solutions only; cell-level celltyping labels and
+#' composition matrices are re-derived at most once, and only when
+#' \code{.celltype.vec} activates an imported column.
 #'
 #' @section Column selection criteria:
 #' A column in \code{.cell.meta} is imported if it is:
@@ -772,9 +791,9 @@ set_active_celltyping.TDRObj <-
 #' @param .celltype.vec Character(1) or \code{NULL}.  If non-NULL, the
 #'   name of a column in \code{.cell.meta} that should be set as the
 #'   active \code{$ids} after import.  If \code{NULL} (or not among the
-#'   imported columns), the prior active \code{$ids} is kept; when
-#'   \code{get.map()} has already run, the cell-level celltyping labels and
-#'   composition matrices are restored to match it.
+#'   imported columns), the prior active \code{$ids} is kept and the
+#'   cell-level celltyping labels and composition matrices are left
+#'   unchanged.
 #' @param .verbose Logical (default \code{TRUE}).  If \code{TRUE}, prints
 #'   a message listing the imported columns.
 #' @inheritParams celltyping
@@ -898,25 +917,20 @@ import_cell_annotations.TDRObj <-
 
     # --- Save current $ids state to restore if .celltype.vec is NULL ---
     ids_before <- .tdr.obj@landmark.annot$celltyping$ids
-    cellmap_ct_before <- .tdr.obj@cellmap$celltyping
-    comp_ct_before    <- .tdr.obj@density$composition$celltyping
-    write_dirs_before <- .tdr.obj@config$.cache.write.dirs$path
 
-    # --- Import each column via celltyping Mode B ---
-    # With a persisted cache, the intermediate per-column write folders are
-    # session-scoped and removed below once nothing references them.
+    # --- Import each column as a landmark-level solution (Mode B) ---
+    # Cell-level labels and composition are refreshed at most once, below,
+    # and only if a column is activated; otherwise they stay exactly as they
+    # were (including reference-based labels from get.map(.ref.obj = )).
     for (col in qualifying_cols) {
       vec <- stats::setNames(
         as.character(.cell.meta[[col]]),
         rownames(.cell.meta)
       )
-      .tdr.obj <- celltyping.TDRObj(
+      .tdr.obj <- .celltyping_add_solution(
         .tdr.obj,
         .celltyping.map = vec,
-        .name = col,
-        .verbose = FALSE,
-        .cache.path = wargs$path,
-        .cache.persist = FALSE
+        .name = col
       )
     }
 
@@ -932,20 +946,6 @@ import_cell_annotations.TDRObj <-
     } else {
       # Restore prior $ids state (even if NULL)
       .tdr.obj@landmark.annot$celltyping$ids <- ids_before
-      # After get.map(), each celltyping() call above re-derived the
-      # per-cell labels and composition from the imported column; bring
-      # them back in line with the restored $ids.
-      if (!is.null(.tdr.obj@density$norm)) {
-        if (!is.null(ids_before)) {
-          .tdr.obj <- .relabel_cellmap(.tdr.obj, .annot.type = "celltyping",
-                                       .cache.path = wargs$path,
-                                       .cache.persist = wargs$persist)
-          .tdr.obj <- .recompute_composition(.tdr.obj, .annot.type = "celltyping")
-        } else {
-          .tdr.obj@cellmap$celltyping <- cellmap_ct_before
-          .tdr.obj@density$composition$celltyping <- comp_ct_before
-        }
-      }
       if (!is.null(.celltype.vec) && isTRUE(.verbose)) {
         message("import_cell_annotations: .celltype.vec '",
                 .celltype.vec,
@@ -953,11 +953,6 @@ import_cell_annotations.TDRObj <-
                 "active $ids unchanged.")
       }
     }
-
-    .tdr.obj <- .tdr_cache_prune_write_dirs(
-      .tdr.obj,
-      setdiff(.tdr.obj@config$.cache.write.dirs$path, write_dirs_before)
-    )
 
     return(.tdr.obj)
   }

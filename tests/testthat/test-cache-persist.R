@@ -293,20 +293,32 @@ test_that("C2: .cache.persist = TRUE keeps the write folder past the session", {
   expect_false(rec$path %in% .tdr_cleanup_env$registered_dirs)
 })
 
-test_that("C2: import_cell_annotations() keeps only the write folder it references", {
+test_that("C2: import_cell_annotations() writes only when it activates a column", {
   cube <- .cp_cube()
+  root <- cube@config$.cache.root
+  md5 <- .cp_md5_dir(root)
   wd <- withr::local_tempdir()
-  for (vec in list(NULL, "colY")) {
+
+  # No activation: landmark-level import only; nothing written, no write
+  # folder needed even without one configured
+  withr::with_options(list(tinydenseR.cache.path = NULL), {
     o <- import_cell_annotations(cube, .cell.meta = .cp_cell_meta(cube),
-                                 .sample.var = "sample", .celltype.vec = vec,
-                                 .verbose = FALSE, .cache.path = wd)
-    rec <- o@config$.cache.write.dirs
-    expect_identical(nrow(rec), 1L)
-    expect_true(.cp_under(.cp_paths(o, "celltyping"), rec$path))
-    expect_true(.cp_consistent(o, "celltyping"))
-  }
-  # Two calls -> exactly two run folders left in wd
-  expect_length(list.files(wd), 2L)
+                                 .sample.var = "sample", .verbose = FALSE)
+  })
+  expect_null(o@config$.cache.write.dirs)
+  expect_identical(o@cellmap, cube@cellmap)
+  expect_true(all(c("colX", "colY") %in% list_celltyping_solutions(o)))
+
+  # Activation: exactly one write folder, referenced by the object
+  o <- import_cell_annotations(cube, .cell.meta = .cp_cell_meta(cube),
+                               .sample.var = "sample", .celltype.vec = "colY",
+                               .verbose = FALSE, .cache.path = wd)
+  rec <- o@config$.cache.write.dirs
+  expect_identical(nrow(rec), 1L)
+  expect_true(.cp_under(.cp_paths(o, "celltyping"), rec$path))
+  expect_true(.cp_consistent(o, "celltyping"))
+  expect_length(list.files(wd), 1L)
+  expect_identical(.cp_md5_dir(root), md5)
 })
 
 test_that("R3/C2: a write folder inside the persisted run folder is refused", {

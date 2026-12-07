@@ -60,6 +60,52 @@
   get.map(obj, .verbose = FALSE, .seed = 42, ...)
 }
 
+# Graph-stage RNA object plus a small Symphony reference built offline from
+# the same synthetic counts. Per-cell labels from the reference (kNN vote)
+# differ from fuzzy re-voting over landmarks for many cells, which is what
+# the Symphony-specific tests rely on.
+.cp_build_symphony <- function(seed = 42, cells_dir = tempdir()) {
+  set.seed(seed)
+  ng <- 120; nc <- 480
+  mat <- methods::as(
+    matrix(stats::rpois(ng * nc, lambda = seq(0.5, 6, length.out = ng)),
+           ng, nc,
+           dimnames = list(paste0("g", seq_len(ng)), paste0("cell", seq_len(nc)))),
+    "dgCMatrix"
+  )
+  md <- data.frame(
+    row.names = colnames(mat),
+    sample = rep(paste0("s", 1:4), each = nc / 4),
+    cell_type = sample(c("TypeA", "TypeB", "TypeC"), nc, replace = TRUE),
+    colX = rep(c("X", "Y"), nc / 2)
+  )
+  utils::capture.output(
+    ref <- suppressMessages(suppressWarnings(symphony::buildReference(
+      mat, md, K = 8, topn = 60, d = 6, do_umap = FALSE, verbose = FALSE
+    )))
+  )
+  cells <- lapply(split(seq_len(nc), md$sample), function(ii) {
+    f <- tempfile(tmpdir = cells_dir, fileext = ".rds")
+    saveRDS(mat[, ii], f)
+    f
+  })
+  meta <- data.frame(row.names = names(cells), group = c("A", "A", "B", "B"))
+  g <- setup.tdr.obj(.cells = cells, .meta = meta, .assay.type = "RNA",
+                     .verbose = FALSE) |>
+    get.landmarks(.nHVG = 50, .nPC = 5, .seed = seed, .verbose = FALSE) |>
+    get.graph(.k = 5, .seed = seed, .verbose = FALSE)
+  list(graph = g, ref = ref, cell_meta = md)
+}
+
+.cp_map_symphony <- function(fx, ...) {
+  out <- NULL
+  utils::capture.output(
+    out <- suppressWarnings(get.map(fx$graph, .ref.obj = fx$ref,
+                                    .verbose = FALSE, .seed = 42, ...))
+  )
+  out
+}
+
 # Two-type celltyping map; swap = TRUE inverts it so every cell changes label.
 .cp_ct_map <- function(obj, swap = FALSE) {
   cls <- levels(obj@landmark.annot$clustering$ids)

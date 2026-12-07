@@ -800,3 +800,49 @@ test_that("T14: import without .celltype.vec on a mapped object with no active c
     if (on_disk) tdr_cache_cleanup(imp) |> suppressMessages()
   }
 })
+
+test_that("T14: import without .celltype.vec leaves Symphony per-cell labels and composition untouched", {
+  d <- withr::local_tempdir()
+  fx <- .cp_build_symphony(cells_dir = d)
+  meta <- fx$cell_meta[, c("sample", "colX")]
+  for (mode in c("memory", "disk", "persisted")) {
+    obj <- switch(mode,
+      memory    = .cp_map_symphony(fx, .cache.on.disk = FALSE),
+      disk      = .cp_map_symphony(fx),
+      persisted = .cp_map_symphony(fx, .cache.persist = TRUE,
+                                   .cache.path = file.path(d, "cube"))
+    )
+    before <- .tdr_get_map_slot_all(obj, "celltyping")
+    root <- obj@config$.cache.root
+    md5 <- if (!is.null(root)) .cp_md5_dir(root)
+
+    imp <- import_cell_annotations(obj, .cell.meta = meta,
+                                   .sample.var = "sample", .verbose = FALSE)
+
+    expect_true("colX" %in% list_celltyping_solutions(imp), label = mode)
+    expect_identical(imp@landmark.annot$celltyping$ids,
+                     obj@landmark.annot$celltyping$ids, label = mode)
+    expect_identical(.tdr_get_map_slot_all(imp, "celltyping"), before,
+                     label = mode)
+    expect_identical(imp@density$composition, obj@density$composition,
+                     label = mode)
+    expect_identical(imp@cellmap, obj@cellmap, label = mode)
+    if (!is.null(root)) expect_identical(.cp_md5_dir(root), md5, label = mode)
+    expect_null(imp@config$.cache.write.dirs)
+    if (mode == "disk") tdr_cache_cleanup(imp) |> suppressMessages()
+  }
+})
+
+test_that("T14: import without .celltype.vec keeps existing trad celltyping fits", {
+  d <- withr::local_tempdir()
+  obj <- .cp_map(.cp_build_graph(cells_dir = d), .cache.on.disk = FALSE)
+  obj <- celltyping(obj, .cp_ct_map(obj), .name = "orig", .verbose = FALSE)
+  des <- model.matrix(~ group, data = obj@metadata)
+  obj <- suppressWarnings(get.lm(obj, .design = des, .verbose = FALSE))
+  expect_false(is.null(obj@results$lm$default$trad$celltyping))
+  expect_no_warning(
+    imp <- import_cell_annotations(obj, .cell.meta = .cp_cell_meta(obj),
+                                   .sample.var = "sample", .verbose = FALSE)
+  )
+  expect_identical(imp@results, obj@results)
+})

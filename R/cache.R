@@ -252,43 +252,6 @@
   list(path = .cache.path, persist = .cache.persist)
 }
 
-# All on-disk path strings of an object, as a plain character vector.
-.tdr_cache_all_paths <- function(.tdr.obj) {
-  lsts <- list(.tdr.obj@cellmap$clustering$ids,
-               .tdr.obj@cellmap$celltyping$ids,
-               .tdr.obj@cellmap$nearest.lm,
-               .tdr.obj@cellmap$fuzzy.graphs)
-  unlist(lapply(lsts, function(lst) {
-    vapply(Filter(function(v) {
-      is.character(v) && length(v) == 1L && !is.null(attr(v, "schema_v"))
-    }, lst), as.character, character(1))
-  }), use.names = FALSE)
-}
-
-#' Delete write folders that the object no longer references
-#'
-#' Only for folders created inside the current call (e.g. intermediate
-#' steps of \code{import_cell_annotations()}), which no other object can
-#' reference.
-#'
-#' @param .tdr.obj A TDRObj.
-#' @param dirs Character vector of write run folders to consider.
-#' @return The modified \code{.tdr.obj}.
-#' @keywords internal
-.tdr_cache_prune_write_dirs <- function(.tdr.obj, dirs) {
-  if (length(dirs) == 0L) return(.tdr.obj)
-  paths <- .tdr_cache_all_paths(.tdr.obj)
-  for (d in dirs) {
-    if (any(startsWith(paths, paste0(d, "/")))) next
-    unlink(d, recursive = TRUE)
-    .tdr_cache_deregister(d)
-    rec <- .tdr.obj@config$.cache.write.dirs
-    rec <- rec[rec$path != d, , drop = FALSE]
-    .tdr.obj@config$.cache.write.dirs <- if (nrow(rec) > 0L) rec else NULL
-  }
-  .tdr.obj
-}
-
 #' Write one cached slot to disk (crash-safe via atomic rename)
 #'
 #' Writes \code{object} to an RDS file inside \code{cache_dir/slot_name/}
