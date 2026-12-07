@@ -849,6 +849,10 @@ get.map.TDRObj <-
         stop(".cache.persist = TRUE requires .cache.path: a folder that ",
              "outlives the R session (not tempdir()).")
       }
+      if (!is.character(.cache.path) || length(.cache.path) != 1L ||
+          is.na(.cache.path) || !nzchar(.cache.path)) {
+        stop(".cache.path must be a single non-empty character string.")
+      }
       .tdr_cache_check_durable(.cache.path, what = ".cache.path")
     }
     

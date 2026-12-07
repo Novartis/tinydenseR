@@ -1200,3 +1200,11 @@ test_that("R3: a write folder cleanup cannot delete stays recorded and is report
   expect_true(dir.exists(root))
   expect_true(root %in% .tdr_cleanup_env$registered_dirs)
 })
+
+test_that("R3: an invalid .cache.path with .cache.persist = TRUE gets the clear message", {
+  for (bad in list(1, c("a", "b"), character(0), NA_character_, "")) {
+    expect_error(.cp_map(.cp_graph2(), .cache.persist = TRUE, .cache.path = bad),
+                 ".cache.path must be a single non-empty character string.",
+                 fixed = TRUE)
+  }
+})
