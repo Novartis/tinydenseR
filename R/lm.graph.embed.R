@@ -686,8 +686,9 @@ get.graph.TDRObj <-
 #' @param .cache.persist Logical (default \code{FALSE}).  If \code{TRUE},
 #'   the on-disk cache outlives the R session and is \strong{write-once};
 #'   see the "Persisted cache" section.  Requires \code{.cache.path} and
-#'   \code{.cache.on.disk = TRUE}.  The setting is stored in
-#'   \code{@config$.cache.persist}.
+#'   \code{.cache.on.disk = TRUE}; \code{.cache.path} may not be inside
+#'   \code{tempdir()}, which R deletes at session end.  The setting is
+#'   stored in \code{@config$.cache.persist}.
 #'   
 #' @return Updated \code{.tdr.obj} with \code{@density} containing:
 #'   \itemize{
@@ -845,6 +846,7 @@ get.map.TDRObj <-
         stop(".cache.persist = TRUE requires .cache.path: a folder that ",
              "outlives the R session (not tempdir()).")
       }
+      .tdr_cache_check_durable(.cache.path, what = ".cache.path")
     }
     
     # Cache files are named after samples: names that differ only in case

@@ -194,6 +194,72 @@
   NULL
 }
 
+#' Normalise a path that may not exist yet
+#'
+#' Resolves the deepest existing ancestor with \code{normalizePath()} (so
+#' symlinks such as macOS \code{/var} -> \code{/private/var} are followed)
+#' and appends the remaining, not yet existing, components.
+#'
+#' @param p Character scalar.
+#' @return Character scalar with \code{/} separators.
+#' @keywords internal
+.tdr_norm_path <- function(p) {
+  p <- path.expand(p)
+  if (!grepl("^(/|\\\\|[A-Za-z]:[/\\])", p)) p <- file.path(getwd(), p)
+  rest <- character(0)
+  cur <- p
+  while (!file.exists(cur)) {
+    parent <- dirname(cur)
+    if (identical(parent, cur)) break
+    rest <- c(basename(cur), rest)
+    cur <- parent
+  }
+  base <- normalizePath(cur, winslash = "/", mustWork = FALSE)
+  if (length(rest) == 0L) return(base)
+  do.call(file.path, as.list(c(base, rest)))
+}
+
+# Is `path` equal to, or inside, folder `dir`?
+.tdr_path_within <- function(path, dir) {
+  a <- .tdr_norm_path(path)
+  b <- .tdr_norm_path(dir)
+  identical(a, b) || startsWith(a, paste0(sub("/+$", "", b), "/"))
+}
+
+#' Refuse a location for persisted output that will not outlive the session
+#'
+#' Persisted output may not be inside \code{tempdir()} (deleted by R at
+#' session end) or inside a session-scoped tinydenseR folder (deleted by
+#' the session-end cleanup or \code{tdr_cache_cleanup()}).
+#'
+#' @param path Folder that will hold persisted output.
+#' @param .tdr.obj Optional TDRObj whose recorded session-scoped write
+#'   folders are also checked.
+#' @param what Label for \code{path} in the error message.
+#' @return Invisible \code{NULL}; stops otherwise.
+#' @keywords internal
+.tdr_cache_check_durable <- function(path, .tdr.obj = NULL, what = ".cache.path") {
+  if (.tdr_path_within(path, tempdir())) {
+    stop(what, " '", path, "' is inside this R session's temporary ",
+         "directory (tempdir()), which R deletes when the session ends. ",
+         "Persisted output needs a folder that outlives the session.",
+         call. = FALSE)
+  }
+  session_dirs <- .tdr_cleanup_env$registered_dirs
+  if (!is.null(.tdr.obj) && !is.null(.tdr.obj@config$.cache.write.dirs)) {
+    rec <- .tdr.obj@config$.cache.write.dirs
+    session_dirs <- c(session_dirs, rec$path[!rec$persist])
+  }
+  for (d in unique(session_dirs)) {
+    if (.tdr_path_within(path, d)) {
+      stop(what, " '", path, "' is inside the session-scoped folder '", d,
+           "', which is deleted when its R session ends. Persisted output ",
+           "needs a folder that outlives the session.", call. = FALSE)
+    }
+  }
+  invisible(NULL)
+}
+
 # Message used whenever a persisted object has no usable write folder.
 .tdr_cache_readonly_msg <- function() {
   paste0(

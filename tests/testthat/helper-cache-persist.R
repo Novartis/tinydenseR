@@ -56,6 +56,13 @@
     get.graph(.k = 5, .scale = FALSE, .verbose = FALSE, .seed = seed)
 }
 
+# A temporary folder that outlives this R session's tempdir(): persisted
+# caches refuse locations inside tempdir(). Created in the system temp
+# directory (the parent of tempdir()) and removed by withr.
+.cp_durable_dir <- function(env = parent.frame()) {
+  withr::local_tempdir(tmpdir = dirname(tempdir()), .local_envir = env)
+}
+
 .cp_map <- function(obj, ...) {
   get.map(obj, .verbose = FALSE, .seed = 42, ...)
 }

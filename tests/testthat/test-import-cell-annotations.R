@@ -810,7 +810,7 @@ test_that("T14: import without .celltype.vec leaves Symphony per-cell labels and
       memory    = .cp_map_symphony(fx, .cache.on.disk = FALSE),
       disk      = .cp_map_symphony(fx),
       persisted = .cp_map_symphony(fx, .cache.persist = TRUE,
-                                   .cache.path = file.path(d, "cube"))
+                                   .cache.path = .cp_durable_dir())
     )
     before <- .tdr_get_map_slot_all(obj, "celltyping")
     root <- obj@config$.cache.root

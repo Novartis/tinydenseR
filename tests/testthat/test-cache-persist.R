@@ -52,7 +52,7 @@ library(tinydenseR)
 
 # A persisted cube in a fresh temporary folder (removed with the test).
 .cp_cube <- function(env = parent.frame()) {
-  d <- withr::local_tempdir(.local_envir = env)
+  d <- .cp_durable_dir(env)
   .cp_map(.cp_graph2(), .cache.persist = TRUE, .cache.path = d)
 }
 
@@ -122,7 +122,7 @@ test_that("T1/R1: explicit .cache.persist = FALSE is identical to the default", 
 })
 
 test_that("C1: a persisted get.map() is not registered for deletion and records .cache.persist", {
-  d <- withr::local_tempdir()
+  d <- .cp_durable_dir()
   cube <- .cp_map(.cp_graph2(), .cache.persist = TRUE, .cache.path = d)
   root <- cube@config$.cache.root
   expect_identical(dirname(root), normalizePath(d))
@@ -153,7 +153,7 @@ test_that("T8/C1: persisted, non-persisted and in-memory maps hold identical cel
 })
 
 test_that("R2/C1: get.map() never reuses an existing run folder of a persisted cache", {
-  d <- withr::local_tempdir()
+  d <- .cp_durable_dir()
   key <- "run_20260101_000000_deadbeef"
   dir.create(file.path(d, key, "clustering"), recursive = TRUE)
   sentinel <- file.path(d, key, "clustering", "sample1.rds")
@@ -285,7 +285,7 @@ test_that("R2/C2: every call creates a new run folder; earlier write folders are
 
 test_that("C2: .cache.persist = TRUE keeps the write folder past the session", {
   cube <- .cp_cube()
-  wd <- withr::local_tempdir()
+  wd <- .cp_durable_dir()
   o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
                   .cache.path = wd, .cache.persist = TRUE)
   rec <- o@config$.cache.write.dirs
@@ -583,7 +583,7 @@ test_that("T9/C3: tdr_cache_cleanup() on a persisted object deletes only session
   root <- cube@config$.cache.root
   md5 <- .cp_md5_dir(root)
   wd_s <- withr::local_tempdir()
-  wd_p <- withr::local_tempdir()
+  wd_p <- .cp_durable_dir()
 
   o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .name = "s",
                   .verbose = FALSE, .cache.path = wd_s)
@@ -754,7 +754,7 @@ test_that("T12/C5: tdr_cache_relocate() refuses size mismatches, missing files a
 
 test_that("T8/R1: in-memory, non-persisted and persisted caches give identical downstream results", {
   g <- .cp_build_graph(n_samples = 6, cells_dir = .cp_cells_dir)
-  d <- withr::local_tempdir()
+  d <- .cp_durable_dir()
   wd <- withr::local_tempdir()
   objs <- list(
     mem  = .cp_map(g, .cache.on.disk = FALSE),
@@ -826,7 +826,7 @@ test_that("R2: get.map() runs that draw the same run key never share a run folde
   expect_identical(.cp_read_cellmap(a), reads_a)
 
   # Persisted first, then an ordinary run in the same parent
-  parent2 <- withr::local_tempdir()
+  parent2 <- .cp_durable_dir()
   cube <- .cp_map(g, .cache.persist = TRUE, .cache.path = parent2)
   md5_cube <- .cp_md5_dir(cube@config$.cache.root)
   other <- .cp_map(g, .cache.path = parent2)
@@ -872,7 +872,7 @@ test_that("R2: an in-memory re-map of a persisted cube drops its cache root; cle
 test_that("R2: persisted run folders and persistent write folders carry the marker; others do not", {
   cube <- .cp_cube()
   expect_true(file.exists(file.path(cube@config$.cache.root, ".tdr_persisted")))
-  wd <- withr::local_tempdir()
+  wd <- .cp_durable_dir()
   s <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
                   .cache.path = wd)
   p <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
@@ -943,7 +943,7 @@ test_that("set_active_celltyping() restores reference per-cell labels exactly in
   d <- .cp_cells_dir
   fx <- .cp_build_symphony(cells_dir = d)
   for (mode in c("memory", "disk", "persisted")) {
-    cube_dir <- withr::local_tempdir()
+    cube_dir <- .cp_durable_dir()
     obj <- switch(mode,
       memory    = .cp_map_symphony(fx, .cache.on.disk = FALSE),
       disk      = .cp_map_symphony(fx),
@@ -999,7 +999,7 @@ test_that("a reference solution overwritten at landmark level is re-derived, not
 test_that("reference solution files are validated, relocated and cleaned up with the cache", {
   fx <- .cp_build_symphony(cells_dir = .cp_cells_dir)
   cube <- .cp_map_symphony(fx, .cache.persist = TRUE,
-                           .cache.path = withr::local_tempdir())
+                           .cache.path = .cp_durable_dir())
   root <- cube@config$.cache.root
   expect_true(dir.exists(file.path(root, "celltyping.ref")))
   l0 <- .tdr_get_map_slot_all(cube, "celltyping")
@@ -1038,7 +1038,7 @@ test_that("get.map() refuses on-disk caching of sample names that differ only in
     get.graph(.k = 5, .scale = FALSE, .seed = 42, .verbose = FALSE)
 
   for (persist in c(FALSE, TRUE)) {
-    parent <- withr::local_tempdir()
+    parent <- .cp_durable_dir()
     expect_error(
       .cp_map(h, .cache.path = parent, .cache.persist = persist),
       "Sample names that differ only in letter case cannot be cached on disk: 'DonorA' / 'donora'.",
@@ -1102,4 +1102,41 @@ test_that("R3: a removed session-scoped write folder is reported clearly and cle
   expect_null(cl@config$.cache.write.dirs)
   expect_null(cl@cellmap$celltyping$ids)
   expect_identical(cl@cellmap$fuzzy.graphs, cube@cellmap$fuzzy.graphs)
+})
+
+# ── Persisted output must outlive the session ───────────────────────────
+
+test_that("R2: persisted output is refused inside tempdir() or a session-scoped folder", {
+  g <- .cp_graph2()
+  in_tmp <- file.path(withr::local_tempdir(), "cube")
+  expect_error(.cp_map(g, .cache.persist = TRUE, .cache.path = in_tmp),
+               "inside this R session's temporary directory (tempdir())",
+               fixed = TRUE)
+  expect_false(dir.exists(in_tmp))
+
+  cube <- .cp_cube()
+  wd_tmp <- file.path(withr::local_tempdir(), "writes")
+  expect_error(
+    celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+               .cache.path = wd_tmp, .cache.persist = TRUE),
+    "inside this R session's temporary directory (tempdir())", fixed = TRUE
+  )
+  expect_false(dir.exists(wd_tmp))
+
+  # A persistent write folder inside a session-scoped write folder
+  o <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                  .cache.path = .cp_durable_dir())
+  sdir <- o@config$.cache.write.dirs$path
+  expect_error(
+    suppressWarnings(recluster(o, .cl.resolution.parameter = 20, .verbose = FALSE,
+                               .cache.path = sdir, .cache.persist = TRUE)),
+    "is inside the session-scoped folder", fixed = TRUE
+  )
+  expect_identical(list.files(sdir, all.files = TRUE, no.. = TRUE),
+                   "celltyping")
+
+  # Session-scoped writes may still go to tempdir()
+  ok <- celltyping(cube, .cp_ct_map(cube, swap = TRUE), .verbose = FALSE,
+                   .cache.path = wd_tmp)
+  expect_true(.cp_consistent(ok, "celltyping"))
 })

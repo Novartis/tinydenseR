@@ -58,11 +58,12 @@ whose cache is not persisted.}
 
 \item{.cache.persist}{Logical (default \code{FALSE}).  Only used with a
 persisted cache: if \code{TRUE}, the new run folder in the write
-folder is kept after the R session ends (and is never deleted by
-\code{\link{tdr_cache_cleanup}}); if \code{FALSE}, it is deleted when
-the session ends.  Ignored, with a warning, for objects whose cache is
-not persisted.  See the "Persisted cache" section of
-\code{\link{get.map}}.}
+folder is kept after the R session ends and is never deleted by
+\code{\link{tdr_cache_cleanup}}; the write folder may then not be
+inside \code{tempdir()} or a session-scoped write folder.  If
+\code{FALSE}, the run folder is deleted when the session ends.
+Ignored, with a warning, for objects whose cache is not persisted.
+See the "Persisted cache" section of \code{\link{get.map}}.}
 }
 \value{
 Updated object with new active clustering and refreshed downstream slots.

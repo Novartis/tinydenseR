@@ -81,11 +81,12 @@
 #'   whose cache is not persisted.
 #' @param .cache.persist Logical (default \code{FALSE}).  Only used with a
 #'   persisted cache: if \code{TRUE}, the new run folder in the write
-#'   folder is kept after the R session ends (and is never deleted by
-#'   \code{\link{tdr_cache_cleanup}}); if \code{FALSE}, it is deleted when
-#'   the session ends.  Ignored, with a warning, for objects whose cache is
-#'   not persisted.  See the "Persisted cache" section of
-#'   \code{\link{get.map}}.
+#'   folder is kept after the R session ends and is never deleted by
+#'   \code{\link{tdr_cache_cleanup}}; the write folder may then not be
+#'   inside \code{tempdir()} or a session-scoped write folder.  If
+#'   \code{FALSE}, the run folder is deleted when the session ends.
+#'   Ignored, with a warning, for objects whose cache is not persisted.
+#'   See the "Persisted cache" section of \code{\link{get.map}}.
 #' @examples
 #' \dontrun{
 #' # After clustering with get.graph()
@@ -455,8 +456,13 @@ celltyping.TDRObj <-
   write_dir <- NULL
   if (is_cached && !is.null(cache_root) &&
       isTRUE(.tdr.obj@config$.cache.persist)) {
+    write_root <- .tdr_cache_resolve_write_root(.tdr.obj, .cache.path)
+    if (isTRUE(.cache.persist) && is.character(write_root) &&
+        length(write_root) == 1L && !is.na(write_root) && nzchar(write_root)) {
+      .tdr_cache_check_durable(write_root, .tdr.obj, what = "The write folder")
+    }
     write_dir <- .tdr_cache_prepare_write_dir(
-      write_root = .tdr_cache_resolve_write_root(.tdr.obj, .cache.path),
+      write_root = write_root,
       persisted_root = cache_root
     )
     write_done <- FALSE
