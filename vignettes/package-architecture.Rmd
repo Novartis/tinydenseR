@@ -260,7 +260,11 @@ saveRDS(cube, "/shared/trial/cube.rds")
 
 A persisted cache is **write-once**: no tinydenseR function modifies or
 deletes its files, so every copy of `cube.rds` keeps reading the labels
-it was saved with, and the folder can be made read-only for analysts.
+it was saved with. For a shared cube, **make the folder read-only for
+analysts** as well, so that nothing else (including older tinydenseR
+versions, which rewrite cache files in place) can change it. The
+`.cache.path` must outlive the session, so it may not be inside
+`tempdir()`.
 Functions that re-derive cell-level labels (`celltyping()`,
 `set_active_celltyping()`, `import_cell_annotations()`, `recluster()`,
 `set_active_clustering()`) write their new files to a new run folder
@@ -282,12 +286,21 @@ The write folder is taken from the function's `.cache.path`, else
 if none is set the function stops and says so, rather than writing into
 the shared folder. Only the rewritten slot (clustering or celltyping)
 points into the write folder; everything else still reads the shared
-files. Write folders are deleted at session end unless the function is
-called with `.cache.persist = TRUE`.
+files. Write folders are deleted at the end of the session that created
+them unless the function is called with `.cache.persist = TRUE`: if you
+save your own object with `saveRDS()`, pass `.cache.persist = TRUE` (with a
+`.cache.path` outside `tempdir()`), or the labels written to a
+session-scoped write folder are gone when you load it again.
+
+Switching back to a solution from a Symphony reference
+(`get.map(.ref.obj = )`) with `set_active_celltyping()` restores the
+labels the reference assigned; it writes nothing, so it needs no write
+folder.
 
 For persisted caches, `tdr_cache_info()` also lists the write folders,
 `tdr_cache_validate()` also checks file sizes, and `tdr_cache_cleanup()`
-removes only the session-scoped write folders, never the shared cache. If
+removes only the session-scoped write folders created in the current
+session, never the shared cache. If
 the shared folder is moved, point the object at its new location with
 `tdr_cache_relocate()`:
 

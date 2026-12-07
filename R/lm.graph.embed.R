@@ -773,8 +773,9 @@ get.graph.TDRObj <-
 #' folder \code{<folder>/run_<timestamp>_<key>/} is then not deleted at
 #' session end, and the cache is \strong{write-once}: no tinydenseR
 #' function modifies or deletes its files, so every copy of the saved
-#' object keeps reading the labels it was saved with.  The folder can be
-#' made read-only for analysts.
+#' object keeps reading the labels it was saved with.  For a shared cube,
+#' also make the folder read-only for analysts.  \code{.cache.path} may
+#' not be inside \code{tempdir()}.
 #'
 #' Functions that re-derive cell-level labels (\code{\link{celltyping}},
 #' \code{\link{set_active_celltyping}}, \code{\link{import_cell_annotations}},
@@ -783,9 +784,11 @@ get.graph.TDRObj <-
 #' \code{.cache.path} argument, else \code{@config$.cache.write.root}, else
 #' \code{getOption("tinydenseR.cache.path")}; otherwise they stop.  Only the
 #' rewritten slot points to the write folder.  Write folders are deleted at
-#' session end unless \code{.cache.persist = TRUE} is passed to that
-#' function.  \code{\link{tdr_cache_cleanup}} never deletes the persisted
-#' run folder (only session-scoped write folders);
+#' the end of the session that created them unless \code{.cache.persist =
+#' TRUE} is passed to that function.  Persisted folders carry a
+#' \code{.tdr_persisted} marker file and no tinydenseR cleanup deletes
+#' them; \code{\link{tdr_cache_cleanup}} removes only session-scoped write
+#' folders created in the current session;
 #' \code{\link{tdr_cache_info}} lists the write folders;
 #' \code{\link{tdr_cache_validate}} also checks file sizes; and
 #' \code{\link{tdr_cache_relocate}} updates the paths after the run folder

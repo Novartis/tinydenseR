@@ -6,16 +6,24 @@
   cache after the R session ends, so an object saved with `saveRDS()` can be
   loaded and analysed later, e.g. from a shared trial folder. A persisted
   cache is **write-once**: no tinydenseR function modifies or deletes its
-  files, and the folder may be read-only for analysts.
+  files. For shared use, make the folder read-only for analysts.
+  `.cache.path` may not be inside `tempdir()`, which R deletes at session end.
 - `celltyping()`, `set_active_celltyping()`, `import_cell_annotations()`,
   `recluster()` and `set_active_clustering()` gain `.cache.path` and
   `.cache.persist`. On a persisted object they write the re-derived
   cell-level labels to a new run folder under a write folder (`.cache.path`,
   then `@config$.cache.write.root`, then `getOption("tinydenseR.cache.path")`)
   and stop with a clear message if none is set. Write folders are deleted at
-  session end unless `.cache.persist = TRUE`.
-- `tdr_cache_cleanup()` never deletes a persisted cache (only session-scoped
-  write folders); `tdr_cache_info()` reports persistence and write folders;
+  the end of the session that created them unless `.cache.persist = TRUE`;
+  an object saved while it points at such a folder loses those labels then
+  (reading them explains how to regenerate them).
+- `tdr_cache_cleanup()` never deletes a persisted cache. For a persisted
+  object it removes only the session-scoped write folders created in the
+  current R session. Persisted run folders and persistent write folders
+  carry a `.tdr_persisted` marker file, and no cleanup path (including the
+  session-end cleanup) deletes a folder that is, contains or lies inside
+  one.
+- `tdr_cache_info()` reports persistence and write folders;
   `tdr_cache_validate()` also checks file sizes for persisted caches.
 - New **`tdr_cache_relocate()`** points a persisted cache at its new location
   after the folder has been moved.
@@ -25,11 +33,42 @@
 
 ## Bug fixes
 
-- `import_cell_annotations()` without `.celltype.vec` on an object that has
-  already been through `get.map()` restored only the landmark-level active
-  celltyping (`$ids`); the cell-level labels and the celltyping composition
-  matrices were left from the last imported column. They are now restored to
-  match the active solution (or removed, if there was none).
+- `import_cell_annotations()` adds imported columns as landmark-level
+  solutions only. Cell-level celltyping labels and composition matrices are
+  re-derived once, and only when `.celltype.vec` activates a column; without
+  it they are left unchanged. Previously, on an object that had been through
+  `get.map()`, every column re-derived them, leaving cell-level labels and
+  composition from the last imported column while the active landmark
+  solution was restored. Imports that do not change the active solution no
+  longer invalidate `get.lm()` celltyping fits, and repeated staleness
+  warnings are gone.
+- `set_active_celltyping()` back to a solution created by
+  `get.map(.ref.obj = )` (Symphony reference) now restores the cell-level
+  labels assigned by the reference. They were re-derived by fuzzy voting over
+  landmarks, which changed many cells. Reference labels are kept in their own
+  cache folder (`celltyping.ref/`), which in-place relabelling never rewrites.
+- `get.map()` runs that drew the same run-folder name (same `.seed`, same
+  start second, same `.cache.path`, e.g. HPC job arrays) wrote into each
+  other's cache files. Every run now gets its own folder; names are otherwise
+  unchanged. Cache files are never overwritten during `get.map()`.
+- `get.map()` with an on-disk cache now stops when sample names differ only
+  in letter case (e.g. `DonorA` and `donora`): their cache files collided on
+  case-insensitive file systems (macOS, Windows, Windows file shares) and one
+  sample silently read the other's labels. In-memory mapping is unchanged.
+- `get.map(.cache.on.disk = FALSE)` on an object mapped earlier on disk no
+  longer keeps the earlier cache folder in `@config$.cache.root`, where
+  `tdr_cache_cleanup()` would delete it.
+- `tdr_cache_cleanup()` reports folders it could not delete instead of
+  reporting them as removed; `get.map()` reports a `.cache.path` it cannot
+  create with a clear message.
+
+## Potentially breaking changes
+
+- New arguments make some abbreviated argument names ambiguous, which R
+  reports as an error: `.cache.p` in `get.map()` (now matches
+  `.cache.path` and `.cache.persist`), and `.c` in `celltyping()`,
+  `set_active_celltyping()` and `set_active_clustering()`. Spell out the
+  argument name (e.g. `.cache.path`, `.celltyping.map`, `.column.name`).
 
 ---
 
