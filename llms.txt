@@ -487,7 +487,7 @@ PCA, diffusion-map, and partial-effect PC embeddings
 Cell type annotation, clustering, and resolution management
 
 - [`celltyping()`](https://opensource.nibr.com/tinydenseR/reference/celltyping.md)
-  : Manually assign cell type labels to clusters
+  : Assign cell type labels to landmarks
 - [`set_active_celltyping()`](https://opensource.nibr.com/tinydenseR/reference/set_active_celltyping.md)
   : Set active celltyping solution
 - [`list_celltyping_solutions()`](https://opensource.nibr.com/tinydenseR/reference/list_celltyping_solutions.md)
@@ -624,6 +624,8 @@ On-disk cache for large per-sample mapping data
   : Validate that all on-disk cache files are intact
 - [`tdr_cache_cleanup()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_cleanup.md)
   : Remove all cached files for a tinydenseR object
+- [`tdr_cache_relocate()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_relocate.md)
+  : Point a persisted cache at its new location after moving it
 
 ## Internal
 
@@ -649,7 +651,7 @@ Internal helper functions (not part of the public API)
 - [`as.SummarizedExperiment(`*`<TDRObj>`*`)`](https://opensource.nibr.com/tinydenseR/reference/as.SummarizedExperiment.TDRObj.md)
   : Convert a TDRObj to SummarizedExperiment
 - [`celltyping()`](https://opensource.nibr.com/tinydenseR/reference/celltyping.md)
-  : Manually assign cell type labels to clusters
+  : Assign cell type labels to landmarks
 - [`fetch_trajectory_data()`](https://opensource.nibr.com/tinydenseR/reference/fetch_trajectory_data.md)
   : Fetch trajectory simulation dataset from miloR
 - [`get.cellmap()`](https://opensource.nibr.com/tinydenseR/reference/get.cellmap.md)
@@ -759,6 +761,8 @@ Internal helper functions (not part of the public API)
   : Remove all cached files for a tinydenseR object
 - [`tdr_cache_info()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_info.md)
   : Print a human-readable summary of the on-disk cache state
+- [`tdr_cache_relocate()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_relocate.md)
+  : Point a persisted cache at its new location after moving it
 - [`tdr_cache_validate()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_validate.md)
   : Validate that all on-disk cache files are intact
 

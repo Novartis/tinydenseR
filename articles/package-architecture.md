@@ -249,6 +249,91 @@ Internal helpers
 handle the low-level read/write operations and are not intended to be
 called directly by users.
 
+### Persisted caches
+
+By default the cache lives in a session-scoped run folder that is
+deleted when the R session ends, so an object saved with
+[`saveRDS()`](https://rdrr.io/r/base/readRDS.html) cannot read its
+cell-level data in a later session. For an analysis-ready object that is
+built once and loaded by many analysts (e.g. from a shared trial
+folder), persist the cache next to it:
+
+``` r
+
+# Data team: build once, next to the saved object
+cube <- get.map(tdr,
+                .cache.path    = "/shared/trial/cube_cache",
+                .cache.persist = TRUE)
+saveRDS(cube, "/shared/trial/cube.rds")
+```
+
+A persisted cache is **write-once**: no tinydenseR function modifies or
+deletes its files, so every copy of `cube.rds` keeps reading the labels
+it was saved with. For a shared cube, **make the folder read-only for
+analysts** as well, so that nothing else (including older tinydenseR
+versions, which rewrite cache files in place) can change it. The
+`.cache.path` must outlive the session, so it may not be inside
+[`tempdir()`](https://rdrr.io/r/base/tempfile.html). Functions that
+re-derive cell-level labels
+([`celltyping()`](https://opensource.nibr.com/tinydenseR/reference/celltyping.md),
+[`set_active_celltyping()`](https://opensource.nibr.com/tinydenseR/reference/set_active_celltyping.md),
+[`import_cell_annotations()`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md),
+[`recluster()`](https://opensource.nibr.com/tinydenseR/reference/recluster.md),
+[`set_active_clustering()`](https://opensource.nibr.com/tinydenseR/reference/set_active_clustering.md))
+write their new files to a new run folder under the analyst’s own *write
+folder* instead:
+
+``` r
+
+# Analyst: load the shared object; write new labels to a private folder
+obj <- readRDS("/shared/trial/cube.rds")
+obj <- recluster(obj, .cl.resolution.parameter = 1.2,
+                 .cache.path = "~/scratch/tdr_cache")
+
+# Or set the write folder once per session
+options(tinydenseR.cache.path = "~/scratch/tdr_cache")
+obj <- celltyping(obj, celltype_map)
+```
+
+The write folder is taken from the function’s `.cache.path`, else
+`obj@config$.cache.write.root`, else
+`getOption("tinydenseR.cache.path")`; if none is set the function stops
+and says so, rather than writing into the shared folder. Only the
+rewritten slot (clustering or celltyping) points into the write folder;
+everything else still reads the shared files. Write folders are deleted
+at the end of the session that created them unless the function is
+called with `.cache.persist = TRUE`: if you save your own object with
+[`saveRDS()`](https://rdrr.io/r/base/readRDS.html), pass
+`.cache.persist = TRUE` (with a `.cache.path` outside
+[`tempdir()`](https://rdrr.io/r/base/tempfile.html)), or the labels
+written to a session-scoped write folder are gone when you load it
+again.
+
+Switching back to a solution from a Symphony reference
+(`get.map(.ref.obj = )`) with
+[`set_active_celltyping()`](https://opensource.nibr.com/tinydenseR/reference/set_active_celltyping.md)
+restores the labels the reference assigned; it writes nothing, so it
+needs no write folder.
+
+For persisted caches,
+[`tdr_cache_info()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_info.md)
+also lists the write folders,
+[`tdr_cache_validate()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_validate.md)
+also checks file sizes, and
+[`tdr_cache_cleanup()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_cleanup.md)
+removes only the session-scoped write folders created in the current
+session, never the shared cache. If the shared folder is moved, point
+the object at its new location with
+[`tdr_cache_relocate()`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_relocate.md):
+
+``` r
+
+cube <- readRDS("/new/share/cube.rds")
+cube <- tdr_cache_relocate(cube,
+  "/new/share/cube_cache/run_20260302_143012_a7f3c1b2")
+tdr_cache_validate(cube)
+```
+
 ## Memory Management on HPC
 
 When running `tinydenseR` on Linux HPC systems, the glibc memory

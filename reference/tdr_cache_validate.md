@@ -36,3 +36,9 @@ Because the cache is ephemeral (stored under
 [`tempdir()`](https://rdrr.io/r/base/tempfile.html) and cleaned up at
 session end), heavyweight checksum verification is no longer performed.
 Only file existence and schema version are checked.
+
+For a persisted cache (`get.map(.cache.persist = TRUE)`), the size of
+every file is also compared with the `bytes` recorded when it was
+written. This cheap check catches truncated, replaced or rewritten files
+in a shared folder (e.g.\\ by an older tinydenseR version that rewrites
+files in place); it cannot detect a same-size modification.

@@ -10,7 +10,13 @@ produces a fully consistent object.
 ## Usage
 
 ``` r
-.refresh_celltyping(.tdr.obj, .verbose = FALSE)
+.refresh_celltyping(
+  .tdr.obj,
+  .verbose = FALSE,
+  .cache.path = NULL,
+  .cache.persist = FALSE,
+  .restore = NULL
+)
 ```
 
 ## Arguments
@@ -23,6 +29,17 @@ produces a fully consistent object.
 - .verbose:
 
   Logical; print progress messages.
+
+- .cache.path, .cache.persist:
+
+  Passed to
+  [`.relabel_cellmap()`](https://opensource.nibr.com/tinydenseR/reference/dot-relabel_cellmap.md).
+
+- .restore:
+
+  `NULL`, or stored cell-level labels (per-sample list of labels or path
+  strings) to make active instead of re-deriving them from the landmark
+  labels.
 
 ## Value
 

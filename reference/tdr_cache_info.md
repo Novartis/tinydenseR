@@ -20,7 +20,10 @@ tdr_cache_info(.tdr.obj)
 
 A list (invisible) with components `active`, `root`, `schema_v`, `slots`
 (character vector of cached slot names), `n_samples`, `n_files`, and
-`total_bytes`.
+`total_bytes`. For a persisted cache (`get.map(.cache.persist = TRUE)`),
+also `persisted = TRUE` and `write_dirs`: a data frame of the write
+folders recorded in the object (`path`, `slot`, `persist`; zero rows if
+none).
 
 ## See also
 

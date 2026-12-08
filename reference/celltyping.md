@@ -1,10 +1,20 @@
-# Manually assign cell type labels to clusters
+# Assign cell type labels to landmarks
 
-This function allows manual annotation of clusters by mapping one or
-more clusters to biologically meaningful cell type labels. This is
-particularly useful in cytometry experiments, where there typically is a
-larger number of cells and lineage marker-based hierarchical analysis is
-common.
+Sets the active cell type annotation of the landmarks, in one of two
+ways:
+
+- **Mode A — cluster map**: map one or more landmark clusters to each
+  cell type label. Useful when cell types are defined by expert
+  annotation of clusters, as is common in cytometry with lineage-marker
+  hierarchies.
+
+- **Mode B — per-cell labels**: supply a label for every cell (for
+  example from an existing annotation); the labels of the landmark cells
+  become the landmark annotation.
+
+Each call stores the result as a named solution and makes it the active
+one; switch between stored solutions with
+[`set_active_celltyping`](https://opensource.nibr.com/tinydenseR/reference/set_active_celltyping.md).
 
 ## Usage
 
@@ -12,7 +22,15 @@ common.
 celltyping(x, ...)
 
 # S3 method for class 'TDRObj'
-celltyping(x, .celltyping.map, .verbose = TRUE, .name = NULL, ...)
+celltyping(
+  x,
+  .celltyping.map,
+  .verbose = TRUE,
+  .name = NULL,
+  .cache.path = NULL,
+  .cache.persist = FALSE,
+  ...
+)
 ```
 
 ## Arguments
@@ -21,7 +39,8 @@ celltyping(x, .celltyping.map, .verbose = TRUE, .name = NULL, ...)
 
   A
   [`TDRObj`](https://opensource.nibr.com/tinydenseR/reference/TDRObj-class.md),
-  Seurat, SingleCellExperiment, or HDF5AnnData (anndataR) object.
+  or a Seurat, SingleCellExperiment or SummarizedExperiment object
+  holding one.
 
 - ...:
 
@@ -46,8 +65,12 @@ celltyping(x, .celltyping.map, .verbose = TRUE, .name = NULL, ...)
       [`names()`](https://rdrr.io/r/base/names.html) are the original
       cell IDs (before the `paste0(sample, "_", ...)` prefix added by
       tinydenseR) and values are cell-type labels. The vector must cover
-      **all** cells across all samples; landmark-only labels are
-      extracted automatically. Duplicate names are not allowed.
+      **all** cells across all samples; only the labels of landmark
+      cells are used, as the landmark annotation (see "Cell-level
+      labels" in Details). Cell IDs must be unique within each sample;
+      if they repeat across samples (for example cytometry event
+      numbers), the vector must be ordered by sample, in the order of
+      the samples in the object.
 
 - .verbose:
 
@@ -60,6 +83,30 @@ celltyping(x, .celltyping.map, .verbose = TRUE, .name = NULL, ...)
   auto-generates `"manual.<timestamp>"` for Mode A or
   `"labels.<timestamp>"` for Mode B). Cannot be `"ids"`, which is
   reserved for the active solution.
+
+- .cache.path:
+
+  Character scalar or `NULL` (default). Only used when the object's
+  on-disk cache is persisted (`get.map(.cache.persist = TRUE)`): a
+  persisted cache is write-once, so the re-derived cell-level labels are
+  written to a new run folder under this *write folder* instead of
+  replacing the persisted files. If `NULL`, `x@config$.cache.write.root`
+  and then `getOption("tinydenseR.cache.path")` are used; if none is
+  set, the function stops. Ignored, with a warning, for objects whose
+  cache is not persisted.
+
+- .cache.persist:
+
+  Logical (default `FALSE`). Only used with a persisted cache: if
+  `TRUE`, the new run folder in the write folder is kept after the R
+  session ends and is never deleted by
+  [`tdr_cache_cleanup`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_cleanup.md);
+  the write folder may then not be inside
+  [`tempdir()`](https://rdrr.io/r/base/tempfile.html) or a
+  session-scoped write folder. If `FALSE`, the run folder is deleted
+  when the session ends. Ignored, with a warning, for objects whose
+  cache is not persisted. See the "Persisted cache" section of
+  [`get.map`](https://opensource.nibr.com/tinydenseR/reference/get.map.md).
 
 ## Value
 
@@ -104,14 +151,18 @@ after
 [`get.map`](https://opensource.nibr.com/tinydenseR/reference/get.map.md).
 When called **after**
 [`get.map()`](https://opensource.nibr.com/tinydenseR/reference/get.map.md),
-it automatically refreshes all celltyping-dependent downstream slots
-(cell-level IDs, composition matrices, and the summary heatmap) without
-re-reading expression data or re-running the UMAP transform. Any
-existing
+it automatically refreshes the celltyping-dependent downstream slots
+(cell-level labels and composition matrices) without re-reading
+expression data or re-running the UMAP transform. Any existing
 [`get.lm()`](https://opensource.nibr.com/tinydenseR/reference/get.lm.md)
 results that depend on celltyping are invalidated with a warning so the
 user can re-run
-[`get.lm()`](https://opensource.nibr.com/tinydenseR/reference/get.lm.md).
+[`get.lm()`](https://opensource.nibr.com/tinydenseR/reference/get.lm.md),
+and existing
+[`get.pbDE()`](https://opensource.nibr.com/tinydenseR/reference/get.pbDE.md)
+/
+[`get.markerDE()`](https://opensource.nibr.com/tinydenseR/reference/get.markerDE.md)
+results computed from celltyping are flagged as possibly stale.
 
 Manual cell type annotation is useful when:
 
@@ -125,7 +176,7 @@ Manual cell type annotation is useful when:
 Cell type labels assigned here will be used in downstream analyses:
 
 - [`get.map`](https://opensource.nibr.com/tinydenseR/reference/get.map.md)
-  propagates labels to all cells via nearest landmarks
+  transfers landmark labels to all cells
 
 - [`get.lm`](https://opensource.nibr.com/tinydenseR/reference/get.lm.md)
   enables cell-type-level differential density testing in traditional
@@ -133,6 +184,19 @@ Cell type labels assigned here will be used in downstream analyses:
 
 - [`get.pbDE`](https://opensource.nibr.com/tinydenseR/reference/get.pbDE.md)
   enables cell-type-specific pseudobulk differential expression analysis
+
+**Cell-level labels.** In both modes the annotation is set at the
+landmark level. Every cell's label
+([`get.map()`](https://opensource.nibr.com/tinydenseR/reference/get.map.md),
+or the refresh after it) is then derived from the landmark labels by
+confidence-weighted voting over the cell's fuzzy-graph connections to
+landmarks; cells below the label-confidence threshold
+(`.label.confidence` of
+[`get.map()`](https://opensource.nibr.com/tinydenseR/reference/get.map.md))
+are labelled `"..low.confidence.."`. In Mode B, therefore, the supplied
+per-cell labels are **not** kept as given: they define the landmark
+labels, from which every cell's label — including that of the landmark
+cells themselves — is re-derived.
 
 ## See also
 
@@ -142,7 +206,11 @@ for automatic cell typing with symphony reference objects,
 for the clustering that produces cluster IDs used here,
 [`import_cell_annotations`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md)
 for automatic multi-column ingestion of cell-level annotations from
-metadata
+metadata,
+[`set_active_celltyping`](https://opensource.nibr.com/tinydenseR/reference/set_active_celltyping.md)
+and
+[`list_celltyping_solutions`](https://opensource.nibr.com/tinydenseR/reference/list_celltyping_solutions.md)
+for stored solutions
 
 ## Examples
 

@@ -6,7 +6,12 @@ after reclustering or switching the active clustering solution.
 ## Usage
 
 ``` r
-.refresh_clustering(.tdr.obj, .verbose = FALSE)
+.refresh_clustering(
+  .tdr.obj,
+  .verbose = FALSE,
+  .cache.path = NULL,
+  .cache.persist = FALSE
+)
 ```
 
 ## Arguments
@@ -19,6 +24,11 @@ after reclustering or switching the active clustering solution.
 - .verbose:
 
   Logical; print progress messages.
+
+- .cache.path, .cache.persist:
+
+  Passed to
+  [`.relabel_cellmap()`](https://opensource.nibr.com/tinydenseR/reference/dot-relabel_cellmap.md).
 
 ## Value
 

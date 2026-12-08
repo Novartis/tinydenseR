@@ -20,6 +20,7 @@ get.map(
   .label.confidence = 0.5,
   .cache.on.disk = TRUE,
   .cache.path = NULL,
+  .cache.persist = FALSE,
   ...
 )
 ```
@@ -90,11 +91,12 @@ get.map(
   not exist. Ignored when `.cache.on.disk = FALSE`.
 
   Cache files are stored under the system temporary directory
-  ([`tempdir()`](https://rdrr.io/r/base/tempfile.html)) and are
-  automatically removed when the R session ends via a registered
-  finalizer. This means the cache is **ephemeral** and never persists
-  across R sessions. There are no implications for reproducibility since
-  the cache only stores intermediate results that are recomputed
+  ([`tempdir()`](https://rdrr.io/r/base/tempfile.html)), or under
+  `.cache.path` when given, and are automatically removed when the R
+  session ends via a registered finalizer. This means the cache is
+  **ephemeral** and never persists across R sessions, unless
+  `.cache.persist = TRUE`. There are no implications for reproducibility
+  since the cache only stores intermediate results that are recomputed
   deterministically.
 
   Override the cache root by setting `.cache.path` to a user-controlled
@@ -102,6 +104,15 @@ get.map(
   useful on HPC systems where session suspension or cleanup can delete
   the system [`tempdir()`](https://rdrr.io/r/base/tempfile.html),
   rendering the `@cellmap` slot unusable.
+
+- .cache.persist:
+
+  Logical (default `FALSE`). If `TRUE`, the on-disk cache outlives the R
+  session and is **write-once**; see the "Persisted cache" section.
+  Requires `.cache.path` and `.cache.on.disk = TRUE`; `.cache.path` may
+  not be inside [`tempdir()`](https://rdrr.io/r/base/tempfile.html),
+  which R deletes at session end. The setting is stored in
+  `@config$.cache.persist`.
 
 ## Value
 
@@ -221,6 +232,43 @@ values indicate the landmark's neighborhood is enriched in that sample.
 The `raw` matrix stores the pre-normalization sums, enabling users to
 explore alternative normalizations. This forms the basis for
 differential density testing in `get.lm`.
+
+## Persisted cache
+
+By default the on-disk cache lives only as long as the R session that
+built it. To save an analysis-ready object with
+[`saveRDS()`](https://rdrr.io/r/base/readRDS.html) and let others load
+it later (e.g.\\ a shared trial folder), map with
+`get.map(.cache.persist = TRUE, .cache.path = <folder>)`. The run folder
+`<folder>/run_<timestamp>_<key>/` is then not deleted at session end,
+and the cache is **write-once**: no tinydenseR function modifies or
+deletes its files, so every copy of the saved object keeps reading the
+labels it was saved with. For a shared cube, also make the folder
+read-only for analysts. `.cache.path` may not be inside
+[`tempdir()`](https://rdrr.io/r/base/tempfile.html).
+
+Functions that re-derive cell-level labels
+([`celltyping`](https://opensource.nibr.com/tinydenseR/reference/celltyping.md),
+[`set_active_celltyping`](https://opensource.nibr.com/tinydenseR/reference/set_active_celltyping.md),
+[`import_cell_annotations`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md),
+[`recluster`](https://opensource.nibr.com/tinydenseR/reference/recluster.md),
+[`set_active_clustering`](https://opensource.nibr.com/tinydenseR/reference/set_active_clustering.md))
+write the new files into a new run folder under a *write folder*: their
+`.cache.path` argument, else `@config$.cache.write.root`, else
+`getOption("tinydenseR.cache.path")`; otherwise they stop. Only the
+rewritten slot points to the write folder. Write folders are deleted at
+the end of the session that created them unless `.cache.persist = TRUE`
+is passed to that function. Persisted folders carry a `.tdr_persisted`
+marker file and no tinydenseR cleanup deletes them;
+[`tdr_cache_cleanup`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_cleanup.md)
+removes only session-scoped write folders created in the current
+session;
+[`tdr_cache_info`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_info.md)
+lists the write folders;
+[`tdr_cache_validate`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_validate.md)
+also checks file sizes; and
+[`tdr_cache_relocate`](https://opensource.nibr.com/tinydenseR/reference/tdr_cache_relocate.md)
+updates the paths after the run folder has been moved.
 
 ## See also
 
