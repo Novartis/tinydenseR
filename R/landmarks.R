@@ -221,7 +221,10 @@
 #' @param .prop.landmarks Numeric between 0 and 1 specifying proportion of cells to
 #'   sample as landmarks. Default 0.1 (10%). Total landmarks capped at about \code{".tot.landmarks"} regardless.
 #' @param .tot.landmarks Integer specifying the maximum number of landmarks to sample.
-#'   Default 5000. 
+#'   Default 5000. Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer for parallel processing. Default automatically detects
 #'   maximum available threads (using BLAS settings on HPC, or \code{detectCores()} locally).
 #' 
@@ -601,6 +604,16 @@ setup.lm.obj <- function(...) {
 #' This two-pass approach ensures landmarks are representative of global
 #' (not just sample-specific) variation patterns. Leverage score sampling
 #' prioritizes cells in high-variance regions while maintaining diversity.
+#' 
+#' **Number of landmarks and rare populations:**
+#' The number of landmarks is set by \code{.prop.landmarks} and
+#' \code{.tot.landmarks} in \code{\link{setup.tdr.obj}} (or \code{RunTDR()}).
+#' Landmarks are sampled at random, so rare populations are represented by
+#' few landmarks and their downstream signals can vary with \code{.seed}.
+#' If results depend on rare populations, check that they hold across
+#' several seeds, and increase \code{.tot.landmarks} if they do not (see the
+#' scRNA-seq article, where raising it from 5,000 to 10,000 made a
+#' progenitor signal replicate across all ten seeds tested).
 #' 
 #' **Optional Harmony integration:**
 #' If \code{.harmony.var} was specified in \code{setup.tdr.obj}, performs

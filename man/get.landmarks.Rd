@@ -105,6 +105,16 @@ This two-pass approach ensures landmarks are representative of global
 (not just sample-specific) variation patterns. Leverage score sampling
 prioritizes cells in high-variance regions while maintaining diversity.
 
+\strong{Number of landmarks and rare populations:}
+The number of landmarks is set by \code{.prop.landmarks} and
+\code{.tot.landmarks} in \code{\link{setup.tdr.obj}} (or \code{RunTDR()}).
+Landmarks are sampled at random, so rare populations are represented by
+few landmarks and their downstream signals can vary with \code{.seed}.
+If results depend on rare populations, check that they hold across
+several seeds, and increase \code{.tot.landmarks} if they do not (see the
+scRNA-seq article, where raising it from 5,000 to 10,000 made a
+progenitor signal replicate across all ten seeds tested).
+
 \strong{Optional Harmony integration:}
 If \code{.harmony.var} was specified in \code{setup.tdr.obj}, performs
 batch correction on landmark PC/SVD embeddings. This creates a Symphony

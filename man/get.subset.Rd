@@ -53,7 +53,11 @@ Defaults to the parent's stored threshold
 cells to use as landmarks when the child pipeline runs
 \code{get.landmarks()}.  Default 0.1 (10 percent).}
 
-\item{.tot.landmarks}{Integer. Maximum total number of landmarks. Default 5000.}
+\item{.tot.landmarks}{Integer. Maximum total number of landmarks. Default 5000.
+Rare cell populations are represented by
+few landmarks; if results depend on them, check that they hold across
+several values of \code{.seed}, and increase \code{.tot.landmarks} if
+they do not.}
 
 \item{.min.cells.per.sample}{Integer.  Samples with fewer qualifying cells
 than this threshold are excluded from the child (default 10).}

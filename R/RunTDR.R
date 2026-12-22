@@ -143,6 +143,10 @@ RunTDR.default <- function(x,
 #' @param .seed Integer. Random seed.
 #' @param .prop.landmarks Numeric in (0, 1]. Proportion of cells as landmarks.
 #' @param .tot.landmarks Integer. Maximum total number of landmarks. Default 5000.
+#'   Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer. Number of threads.
 #' @param ... Additional arguments passed to pipeline functions.
 #'
@@ -478,6 +482,10 @@ RunTDR.Seurat <- function(x,
 #' @param .seed Integer. Random seed.
 #' @param .prop.landmarks Numeric in (0, 1]. Proportion of cells as landmarks.
 #' @param .tot.landmarks Integer. Maximum total number of landmarks. Default 5000.
+#'   Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer. Number of threads.
 #' @param ... Additional arguments passed to pipeline functions.
 #'
@@ -1074,6 +1082,10 @@ RunTDR.SingleCellExperiment <- function(x,
 #' @param .seed Integer. Random seed.
 #' @param .prop.landmarks Numeric in (0, 1]. Proportion of cells as landmarks.
 #' @param .tot.landmarks Integer. Maximum total number of landmarks. Default 5000.
+#'   Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer. Number of threads.
 #' @param ... Additional arguments passed to pipeline functions.
 #'
@@ -1265,6 +1277,10 @@ RunTDR.HDF5AnnData <- function(x,
 #' @param .seed Integer. Random seed.
 #' @param .prop.landmarks Numeric in (0, 1]. Proportion of cells as landmarks.
 #' @param .tot.landmarks Integer. Maximum total number of landmarks. Default 5000.
+#'   Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer. Number of threads.
 #' @param ... Additional arguments passed to pipeline functions.
 #'
@@ -1434,6 +1450,10 @@ RunTDR.character <- function(x,
 #' @param .seed Integer.
 #' @param .prop.landmarks Numeric in (0, 1].
 #' @param .tot.landmarks Integer. Maximum total number of landmarks. Default 5000.
+#'   Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer.
 #' @param ... Additional arguments passed to pipeline functions.
 #'
@@ -1492,6 +1512,10 @@ RunTDR.cytoset <- function(x,
 #' @param .seed Integer.
 #' @param .prop.landmarks Numeric in (0, 1].
 #' @param .tot.landmarks Integer. Maximum total number of landmarks. Default 5000.
+#'   Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer.
 #' @param ... Additional arguments passed to pipeline functions.
 #'
@@ -1859,6 +1883,10 @@ RunTDR.flowSet <- function(x,
 #' @param .seed Integer. Random seed.
 #' @param .prop.landmarks Numeric in (0, 1]. Proportion of cells as landmarks.
 #' @param .tot.landmarks Integer. Maximum total number of landmarks. Default 5000.
+#'   Rare cell populations are represented by
+#'   few landmarks; if results depend on them, check that they hold across
+#'   several values of \code{.seed}, and increase \code{.tot.landmarks} if
+#'   they do not.
 #' @param .n.threads Integer. Number of threads.
 #' @param ... Additional arguments passed to pipeline functions.
 #'

@@ -209,7 +209,11 @@ included.}
 
 \item{.prop.landmarks}{Numeric in (0, 1]. Proportion of cells as landmarks.}
 
-\item{.tot.landmarks}{Integer. Maximum total number of landmarks. Default 5000.}
+\item{.tot.landmarks}{Integer. Maximum total number of landmarks. Default 5000.
+Rare cell populations are represented by
+few landmarks; if results depend on them, check that they hold across
+several values of \code{.seed}, and increase \code{.tot.landmarks} if
+they do not.}
 
 \item{.n.threads}{Integer. Number of threads.}
 

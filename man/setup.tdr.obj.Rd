@@ -58,7 +58,10 @@ scRNA-seq. Determines normalization strategy and feature selection approach.}
 sample as landmarks. Default 0.1 (10\%). Total landmarks capped at about \code{".tot.landmarks"} regardless.}
 
 \item{.tot.landmarks}{Integer specifying the maximum number of landmarks to sample.
-Default 5000.}
+Default 5000. Rare cell populations are represented by
+few landmarks; if results depend on them, check that they hold across
+several values of \code{.seed}, and increase \code{.tot.landmarks} if
+they do not.}
 
 \item{.n.threads}{Integer for parallel processing. Default automatically detects
 maximum available threads (using BLAS settings on HPC, or \code{detectCores()} locally).}
