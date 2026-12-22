@@ -119,71 +119,66 @@ test_that("get.landmarks validates input properly", {
                "no applicable method")  # S3 dispatch error for non-TDRObj
 })
 
-# Test for HVG exclusion pattern
+# Tests for the HVG exclusion list (.tdr_vdj_mito_ribo_genes(), used by get.landmarks())
 
 test_that("HVG exclusion pattern excludes VDJ variable-region genes", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
 
   # TCR alpha/beta V/D/J segments
   tcr_ab <- c("TRAV1-1", "TRAV12-1", "TRAV38-2DV8", "TRBV2", "TRBV28",
               "TRAJ1", "TRAJ61", "TRBD1", "TRBD2", "TRBJ1-1", "TRBJ2-7")
-  expect_true(all(grepl(pattern, tcr_ab, ignore.case = TRUE)))
+  expect_true(all(tcr_ab %in% .tdr_vdj_mito_ribo_genes(tcr_ab)))
 
 
   # TCR gamma/delta V/D/J segments
   tcr_gd <- c("TRDV1", "TRDV2", "TRDV3", "TRDD1", "TRDD2", "TRDJ1",
               "TRGV1", "TRGV2", "TRGV9", "TRGV10", "TRGJ1", "TRGJ2")
-  expect_true(all(grepl(pattern, tcr_gd, ignore.case = TRUE)))
+  expect_true(all(tcr_gd %in% .tdr_vdj_mito_ribo_genes(tcr_gd)))
 
   # Ig V/D/J segments
   ig_vdj <- c("IGHV1-2", "IGHV3-23", "IGHV4-34", "IGHD1-1", "IGHD3-10",
               "IGHJ1", "IGHJ6", "IGKV1-5", "IGKV3-20", "IGKJ1", "IGKJ5",
               "IGLV1-40", "IGLV2-14", "IGLJ1", "IGLJ7")
-  expect_true(all(grepl(pattern, ig_vdj, ignore.case = TRUE)))
+  expect_true(all(ig_vdj %in% .tdr_vdj_mito_ribo_genes(ig_vdj)))
 })
 
 test_that("HVG exclusion pattern retains constant-region genes", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
 
   # TCR constant regions
   tcr_const <- c("TRAC", "TRBC1", "TRBC2", "TRDC", "TRGC1", "TRGC2")
-  expect_false(any(grepl(pattern, tcr_const, ignore.case = TRUE)))
+  expect_false(any(tcr_const %in% .tdr_vdj_mito_ribo_genes(tcr_const)))
 
   # Ig constant regions and isotype genes
   ig_const <- c("IGHG1", "IGHG2", "IGHG3", "IGHG4", "IGHA1", "IGHA2",
                 "IGHM", "IGHD", "IGHE", "IGKC",
                 "IGLC1", "IGLC2", "IGLC3", "IGLC7",
                 "IGLL1", "IGLL5", "JCHAIN")
-  expect_false(any(grepl(pattern, ig_const, ignore.case = TRUE)))
+  expect_false(any(ig_const %in% .tdr_vdj_mito_ribo_genes(ig_const)))
 })
 
 test_that("HVG exclusion pattern excludes mitochondrial genes", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
   mito <- c("MT-CO1", "MT-CO2", "MT-CO3", "MT-ND1", "MT-ND4L",
             "MT-ATP6", "MT-ATP8", "MT-CYB", "MT-RNR1", "MT-RNR2", "MT-TA")
-  expect_true(all(grepl(pattern, mito, ignore.case = TRUE)))
+  expect_true(all(mito %in% .tdr_vdj_mito_ribo_genes(mito)))
 
   # Nuclear-encoded MT pseudogenes should NOT match
-  expect_false(any(grepl(pattern, c("MTRNR2L1", "MTRNR2L8", "MTRNR2L12"), ignore.case = TRUE)))
+  expect_length(.tdr_vdj_mito_ribo_genes(c("MTRNR2L1", "MTRNR2L8", "MTRNR2L12")), 0L)
 })
 
 test_that("HVG exclusion pattern excludes ribosomal protein genes", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
 
   rps <- c("RPS2", "RPS3", "RPS3A", "RPS4X", "RPS4Y1", "RPS6",
            "RPS15A", "RPS27A", "RPS28", "RPS29")
-  expect_true(all(grepl(pattern, rps, ignore.case = TRUE)))
+  expect_true(all(rps %in% .tdr_vdj_mito_ribo_genes(rps)))
 
   rpl <- c("RPL3", "RPL7A", "RPL7L1", "RPL10A", "RPL22L1", "RPL26L1",
            "RPL35A", "RPL36A", "RPL36AL", "RPL39L", "RPL41")
-  expect_true(all(grepl(pattern, rpl, ignore.case = TRUE)))
+  expect_true(all(rpl %in% .tdr_vdj_mito_ribo_genes(rpl)))
 
   rplp_rpsa <- c("RPLP0", "RPLP1", "RPLP2", "RPSA")
-  expect_true(all(grepl(pattern, rplp_rpsa, ignore.case = TRUE)))
+  expect_true(all(rplp_rpsa %in% .tdr_vdj_mito_ribo_genes(rplp_rpsa)))
 })
 
 test_that("HVG exclusion pattern does not match non-ribosomal RP-prefixed genes", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
 
   non_ribo <- c("RPA1", "RPA2", "RPA3", "RPE", "RPE65",
                 "RPGR", "RPGRIP1", "RPH3A", "RPAIN", "RPF1",
@@ -191,28 +186,86 @@ test_that("HVG exclusion pattern does not match non-ribosomal RP-prefixed genes"
                 "RPRM", "RPRD1A", "RPRD2", "RPTOR",
                 "RPUSD1", "RPUSD2", "RPN1", "RPN2",
                 "RPS6KA1", "RPS6KB1", "RPS6KC1")
-  expect_false(any(grepl(pattern, non_ribo, ignore.case = TRUE)))
+  expect_false(any(non_ribo %in% .tdr_vdj_mito_ribo_genes(non_ribo)))
 })
 
 test_that("HVG exclusion pattern does not match housekeeping/marker genes", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
   safe <- c("GAPDH", "ACTB", "B2M", "CD3D", "CD4", "CD8A", "FOXP3",
             "HLA-A", "HLA-B", "NKG7", "GZMB", "PTPRC",
             "TRAP1", "TRAF1", "TRAM1", "IGF1", "IGFBP1", "IGFBP3")
-  expect_false(any(grepl(pattern, safe, ignore.case = TRUE)))
+  expect_false(any(safe %in% .tdr_vdj_mito_ribo_genes(safe)))
 })
 
 test_that("HVG exclusion pattern rejects known false positives", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
 
   # RPS6KL1 (kinase, not ribosomal protein), ribosomal pseudogenes
-  expect_false(any(grepl(pattern, c("RPS6KL1", "RPL3P4", "RPS10P2"), ignore.case = TRUE)))
+  expect_length(.tdr_vdj_mito_ribo_genes(c("RPS6KL1", "RPL3P4", "RPS10P2")), 0L)
 })
 
 test_that("HVG exclusion pattern covers HGNC edge-case ribosomal symbols", {
-  pattern <- "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$"
 
   # "like" genes, sex-linked variants, and other HGNC-approved edge cases
   hgnc_edge <- c("RPL3L", "RPL10L", "RPL36AL", "RPS4Y2", "RPS27L")
-  expect_true(all(grepl(pattern, hgnc_edge, ignore.case = TRUE)))
+  expect_true(all(hgnc_edge %in% .tdr_vdj_mito_ribo_genes(hgnc_edge)))
+})
+
+# ── The exclusion is applied to gene names at every HVG step (RNA) ──────
+
+test_that("V(D)J, mitochondrial and ribosomal genes are excluded from every RNA PCA in get.landmarks()", {
+  # RNA sample matrices are genes x cells. Excluded genes are given very
+  # high, uninformative variance so that any step that fails to exclude
+  # them selects them as HVGs.
+  d <- withr::local_tempdir()
+  ordinary <- paste0("g", 1:150)
+  excluded <- c("MT-CO1", "MT-ND1", "RPL5", "RPS3", "RPLP0", "RPSA",
+                "TRAV1-2", "TRBV20-1", "IGHV1-2", "IGKV3-20")
+  genes <- c(ordinary, excluded)
+  n_cells <- 200
+  cells <- withr::with_seed(7, lapply(1:4, function(s) {
+    lam <- matrix(2, length(genes), n_cells,
+                  dimnames = list(genes, paste0("cell", seq_len(n_cells))))
+    lam[ordinary[1:20], c(TRUE, FALSE)] <- 8
+    lam[excluded, ] <- stats::rexp(length(excluded) * n_cells, 1 / 40)
+    m <- methods::as(matrix(stats::rpois(length(lam), lam), nrow(lam),
+                            dimnames = dimnames(lam)), "dgCMatrix")
+    f <- file.path(d, paste0("s", s, ".rds"))
+    saveRDS(m, f)
+    f
+  }))
+  names(cells) <- paste0("S", 1:4)
+  meta <- data.frame(row.names = names(cells), group = c("x", "y", "x", "y"))
+  obj <- setup.tdr.obj(.cells = cells, .meta = meta, .assay.type = "RNA",
+                       .verbose = FALSE)
+
+  # Every RNA PCA in get.landmarks() (per-sample Pass 1, pooled, final) is
+  # computed with irlba::irlba() on a cells x genes matrix: record its genes.
+  pca_genes <- list()
+  real_irlba <- irlba::irlba
+  testthat::local_mocked_bindings(
+    irlba = function(A, ...) {
+      pca_genes[[length(pca_genes) + 1L]] <<- colnames(A)
+      real_irlba(A = A, ...)
+    },
+    .package = "irlba"
+  )
+  out <- suppressMessages(suppressWarnings(
+    get.landmarks(obj, .nHVG = 30, .nPC = 5, .verbose = FALSE, .seed = 42)
+  ))
+
+  expect_length(pca_genes, 4L + 2L)   # 4 samples in Pass 1, pooled, final
+  for (i in seq_along(pca_genes)) {
+    expect_false(any(excluded %in% pca_genes[[i]]),
+                 label = paste("PCA call", i, "includes excluded genes"))
+    expect_true(all(ordinary[1:20] %in% pca_genes[[i]]),
+                label = paste("PCA call", i, "keeps the informative genes"))
+  }
+  expect_false(any(excluded %in% colnames(out@assay$expr)))
+
+  # With the exclusion switched off, the same genes are selected
+  pca_genes <- list()
+  suppressMessages(suppressWarnings(
+    get.landmarks(obj, .nHVG = 30, .nPC = 5, .verbose = FALSE, .seed = 42,
+                  .exc.vdj.mito.ribo.genes.from.hvg = FALSE)
+  ))
+  expect_true(all(excluded %in% pca_genes[[1]]))
 })

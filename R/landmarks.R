@@ -552,6 +552,25 @@ setup.lm.obj <- function(...) {
   setup.tdr.obj(...)
 }
 
+#' Gene names excluded from HVG selection
+#'
+#' V(D)J variable-region genes (\code{TR[ABDG][VDJ]}, \code{IG[KHL][VDJ]}),
+#' mitochondrial genes (\code{MT-}) and ribosomal protein genes
+#' (\code{RPS/RPL/RPLP/RPSA}), case-insensitively.  Used by every HVG step
+#' of \code{get.landmarks()} when
+#' \code{.exc.vdj.mito.ribo.genes.from.hvg = TRUE}.
+#'
+#' @param genes Character vector of gene names.
+#' @return The elements of \code{genes} to exclude.
+#' @keywords internal
+.tdr_vdj_mito_ribo_genes <- function(genes) {
+  grep(pattern = "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$",
+       x = genes,
+       fixed = FALSE,
+       value = TRUE,
+       ignore.case = TRUE)
+}
+
 #' Identify landmarks via leverage score sampling
 #'
 #' Selects representative "landmark" cells from the full dataset using a two-pass
@@ -728,12 +747,9 @@ get.landmarks.TDRObj <-
           # Identify genes to exclude from HVG selection (VDJ, mitochondrial, ribosomal)
           if(isTRUE(x = .exc.vdj.mito.ribo.genes.from.hvg)) {
             
+            # RNA sample matrices are genes x cells: gene names are rownames
             vdj.mito.ribo <-
-              grep(pattern = "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$",
-                   x = colnames(x = mat),
-                   fixed = FALSE,
-                   value = TRUE,
-                   ignore.case = TRUE)
+              .tdr_vdj_mito_ribo_genes(rownames(x = mat))
             
           } else {
             
@@ -867,11 +883,7 @@ get.landmarks.TDRObj <-
       if(isTRUE(x = .exc.vdj.mito.ribo.genes.from.hvg)) {
         
         vdj.mito.ribo <-
-          grep(pattern = "^TR[ABDG][VDJ]\\d|^IG[KHL][VDJ]\\d|^MT-|^RP[SL]\\d{1,2}[AXYL]?L?\\d?$|^RPLP[012]$|^RPSA$",
-               x = colnames(x = .tdr.obj@assay$raw),
-               fixed = FALSE,
-               value = TRUE,
-               ignore.case = TRUE)
+          .tdr_vdj_mito_ribo_genes(colnames(x = .tdr.obj@assay$raw))
         
       } else {
         
