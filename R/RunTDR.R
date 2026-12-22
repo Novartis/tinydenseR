@@ -2081,31 +2081,29 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 # Internal: shared implementation for all matrix backends
 # ──────────────────────────────────────────────────────────────────────
 
-#' Run TDR pipeline on a bare matrix + cell metadata
+#' Validate matrix inputs and build the TDRObj, before get.landmarks()
 #'
+#' Shared by \code{.run_tdr_matrix()} (all \code{RunTDR()} matrix paths) and
+#' \code{setup.tdr.obj.matrix()}: cell and sample filtering, sample order,
+#' sample-level metadata and the locked source environment.
+#'
+#' @return A list: \code{tdr.obj} (the TDRObj) and \code{cell.meta}
+#'   (\code{.cell.meta} restricted to the cells kept, in matrix order).
 #' @keywords internal
 #' @noRd
-.run_tdr_matrix <- function(x,
-                            .cell.meta,
-                            .sample.var,
-                            .assay.type = "RNA",
-                            .harmony.var = NULL,
-                            .markers = NULL,
-                            .celltype.vec = NULL,
-                            .min.cells.per.sample = 10,
-                            .verbose = TRUE,
-                            .seed = 123,
-                            .prop.landmarks = 0.1,
-                            .tot.landmarks = 5000,
-                            .n.threads = if (is.hpc()) {
-                              max(RhpcBLASctl::blas_get_num_procs(),
-                                  RhpcBLASctl::omp_get_num_procs(),
-                                  RhpcBLASctl::omp_get_max_threads(),
-                                  na.rm = TRUE)
-                            } else {
-                              parallel::detectCores(logical = TRUE)
-                            },
-                            ...) {
+.prepare_tdr_matrix <- function(x,
+                                .cell.meta,
+                                .sample.var,
+                                .assay.type,
+                                .harmony.var,
+                                .markers,
+                                .celltype.vec,
+                                .min.cells.per.sample,
+                                .verbose,
+                                .seed,
+                                .prop.landmarks,
+                                .tot.landmarks,
+                                .n.threads) {
 
   # --- Input validation ---
   .assay.type <- match.arg(arg = .assay.type,
@@ -2265,6 +2263,54 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
     .n.threads = .n.threads,
     .verbose = .verbose
   )
+
+  list(tdr.obj = tdr.obj, cell.meta = .cell.meta)
+}
+
+
+#' Run TDR pipeline on a bare matrix + cell metadata
+#'
+#' @keywords internal
+#' @noRd
+.run_tdr_matrix <- function(x,
+                            .cell.meta,
+                            .sample.var,
+                            .assay.type = "RNA",
+                            .harmony.var = NULL,
+                            .markers = NULL,
+                            .celltype.vec = NULL,
+                            .min.cells.per.sample = 10,
+                            .verbose = TRUE,
+                            .seed = 123,
+                            .prop.landmarks = 0.1,
+                            .tot.landmarks = 5000,
+                            .n.threads = if (is.hpc()) {
+                              max(RhpcBLASctl::blas_get_num_procs(),
+                                  RhpcBLASctl::omp_get_num_procs(),
+                                  RhpcBLASctl::omp_get_max_threads(),
+                                  na.rm = TRUE)
+                            } else {
+                              parallel::detectCores(logical = TRUE)
+                            },
+                            ...) {
+
+  prep <- .prepare_tdr_matrix(
+    x = x,
+    .cell.meta = .cell.meta,
+    .sample.var = .sample.var,
+    .assay.type = .assay.type,
+    .harmony.var = .harmony.var,
+    .markers = .markers,
+    .celltype.vec = .celltype.vec,
+    .min.cells.per.sample = .min.cells.per.sample,
+    .verbose = .verbose,
+    .seed = .seed,
+    .prop.landmarks = .prop.landmarks,
+    .tot.landmarks = .tot.landmarks,
+    .n.threads = .n.threads
+  )
+  tdr.obj <- prep$tdr.obj
+  .cell.meta <- prep$cell.meta
 
   # --- Argument routing ---
   dots <- list(...)
