@@ -1,3 +1,30 @@
+# tinydenseR 0.1.2.0000
+
+## Bug fixes
+
+- `get.landmarks()` (and `RunTDR()`) on RNA data now excludes V(D)J
+  variable-region, mitochondrial and ribosomal protein genes from the
+  per-sample highly variable genes in Pass 1, as documented for
+  `.exc.vdj.mito.ribo.genes.from.hvg = TRUE` (the default). Pass 1 matched
+  the exclusion pattern against cell names instead of gene names, so these
+  genes could drive the per-sample PCA that picks the initial landmark pool.
+  The pooled and final gene selection, and therefore the final landmark
+  space (PCA, UMAP, graph, clustering), already excluded them. This affected
+  every RNA input (files, Seurat, SingleCellExperiment, h5ad, BPCells) since
+  the first release; cytometry is not affected.
+- **Results change for RNA data.** Landmarks are sampled at random in
+  proportion to leverage, so the corrected Pass 1 changes the landmark set
+  and everything computed from it (densities, clusters, statistics, plsD,
+  pseudobulk DE), even with the same `.seed`. Results of earlier versions
+  cannot be reproduced exactly with this version. Objects built with an
+  earlier version are unaffected until `get.landmarks()` is run again. On the
+  COMBAT COVID-19 data of the scRNA-seq article, the change is no larger
+  than that from changing `.seed`, and the article's results with its seed
+  are unchanged.
+- With `.exc.vdj.mito.ribo.genes.from.hvg = FALSE`, results are unchanged.
+
+---
+
 # tinydenseR 0.1.1.0000
 
 ## Persisted, write-once on-disk cache (opt-in)
