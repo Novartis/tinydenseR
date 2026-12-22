@@ -1,3 +1,25 @@
+# tinydenseR 0.1.3.0000
+
+## New features
+
+- **`setup.tdr.obj.matrix()`** sets up a `TDRObj` from one gene-by-cell
+  matrix (a BPCells `IterableMatrix`, e.g. from `BPCells::open_matrix_dir()`,
+  or a `dgCMatrix`) and per-cell metadata, for running the pipeline step by
+  step: `get.landmarks()`, `get.graph()`, optionally
+  `import_cell_annotations()`, and `get.map()` with any cache settings,
+  without `get.embedding()`. It returns the object `RunTDR()` builds from
+  the same matrix before its first step (same samples, sample order,
+  `.min.cells.per.sample` filter and sample-level metadata), so the steps
+  give the same results as `RunTDR()` up to `get.embedding()`. Harmony
+  (`.harmony.var`) is optional. Cell IDs (`colnames`) must be unique.
+- A BPCells matrix is kept by reference: `saveRDS()` of the object stores the
+  directory path and cell and gene names, not the counts, so the BPCells
+  directory must stay at its path. A `dgCMatrix` is saved with the object.
+  The persisted, write-once cache (`get.map(.cache.persist = TRUE)`) works
+  with this backend.
+
+---
+
 # tinydenseR 0.1.2.0000
 
 ## Bug fixes
