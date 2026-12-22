@@ -88,8 +88,10 @@ setup.lm.obj(...)
 
 - .tot.landmarks:
 
-  Integer specifying the maximum number of landmarks to sample. Default
-  5000.
+  Integer specifying the maximum number of landmarks to sample.
+  Default 5000. Rare cell populations are represented by few landmarks;
+  if results depend on them, check that they hold across several values
+  of `.seed`, and increase `.tot.landmarks` if they do not.
 
 - .n.threads:
 

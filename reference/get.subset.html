@@ -19,7 +19,7 @@ intersected."><meta property="og:image" content="https://opensource.nibr.com/tin
 
     <a class="navbar-brand me-2" href="../index.html">tinydenseR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.1.0000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.0000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -134,7 +134,11 @@ cells to use as landmarks when the child pipeline runs
 
 
 <dt id="arg--tot-landmarks">.tot.landmarks<a class="anchor" aria-label="anchor" href="#arg--tot-landmarks"></a></dt>
-<dd><p>Integer. Maximum total number of landmarks. Default 5000.</p></dd>
+<dd><p>Integer. Maximum total number of landmarks. Default 5000.
+Rare cell populations are represented by
+few landmarks; if results depend on them, check that they hold across
+several values of <code>.seed</code>, and increase <code>.tot.landmarks</code> if
+they do not.</p></dd>
 
 
 <dt id="arg--min-cells-per-sample">.min.cells.per.sample<a class="anchor" aria-label="anchor" href="#arg--min-cells-per-sample"></a></dt>

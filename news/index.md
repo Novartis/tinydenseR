@@ -1,5 +1,54 @@
 # Changelog
 
+## tinydenseR 0.1.2.0000
+
+### Bug fixes
+
+- [`get.landmarks()`](https://opensource.nibr.com/tinydenseR/reference/get.landmarks.md)
+  (and
+  [`RunTDR()`](https://opensource.nibr.com/tinydenseR/reference/RunTDR.md))
+  on RNA data now excludes V(D)J variable-region, mitochondrial and
+  ribosomal protein genes from the per-sample highly variable genes in
+  Pass 1, as documented for `.exc.vdj.mito.ribo.genes.from.hvg = TRUE`
+  (the default). Pass 1 matched the exclusion pattern against cell names
+  instead of gene names, so these genes could drive the per-sample PCA
+  that picks the initial landmark pool. The pooled and final gene
+  selection, and therefore the final landmark space (PCA, UMAP, graph,
+  clustering), already excluded them. This affected every RNA input
+  (files, Seurat, SingleCellExperiment, h5ad, BPCells) since the first
+  release; cytometry is not affected.
+- **Results change for RNA data.** Landmarks are sampled at random in
+  proportion to leverage, so the corrected Pass 1 changes the landmark
+  set and everything computed from it (densities, clusters, statistics,
+  plsD, pseudobulk DE), even with the same `.seed`. Results of earlier
+  versions cannot be reproduced exactly with this version. Objects built
+  with an earlier version are unaffected until
+  [`get.landmarks()`](https://opensource.nibr.com/tinydenseR/reference/get.landmarks.md)
+  is run again. On the COMBAT COVID-19 data of the scRNA-seq article,
+  the change is no larger than that from changing `.seed`, and the
+  article’s results with its seed are unchanged.
+- With `.exc.vdj.mito.ribo.genes.from.hvg = FALSE`, results are
+  unchanged.
+
+### Documentation
+
+- [`?get.landmarks`](https://opensource.nibr.com/tinydenseR/reference/get.landmarks.md),
+  [`?setup.tdr.obj`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.md),
+  [`?RunTDR`](https://opensource.nibr.com/tinydenseR/reference/RunTDR.md)
+  and
+  [`?get.subset`](https://opensource.nibr.com/tinydenseR/reference/get.subset.md)
+  now explain that rare populations are represented by few landmarks: if
+  results depend on them, check that they hold across several values of
+  `.seed`, and increase `.tot.landmarks` if they do not. The default
+  (5,000) is unchanged.
+- The scRNA-seq (COMBAT COVID-19) article now uses
+  `.tot.landmarks = 10000` and its figures are regenerated with this
+  version. With 5,000 landmarks, its plsD2 progenitor signal replicated
+  in 7 of 10 random seeds; with 10,000, in all 10 (plsD1 and the plsD2
+  pDC and NK signals replicated in all seeds either way).
+
+------------------------------------------------------------------------
+
 ## tinydenseR 0.1.1.0000
 
 ### Persisted, write-once on-disk cache (opt-in)

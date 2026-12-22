@@ -24,7 +24,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">tinydenseR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.1.0000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.0000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -67,7 +67,7 @@
                         <h4 data-toc-skip class="author">Pedro
 Milanez-Almeida</h4>
             
-            <h4 data-toc-skip class="date">2026-12-08</h4>
+            <h4 data-toc-skip class="date">2026-12-22</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/Novartis/tinydenseR/blob/main/vignettes/clinical-scRNAseq-analysis.Rmd" class="external-link"><code>vignettes/clinical-scRNAseq-analysis.Rmd</code></a></small>
       <div class="d-none name"><code>clinical-scRNAseq-analysis.Rmd</code></div>
@@ -254,6 +254,15 @@ variable for the contrast design.</p>
 <p><code><a href="../reference/RunTDR.html">RunTDR()</a></code> is the main entry point. It creates landmark
 cells, builds a neighborhood graph, computes sample-level density
 profiles, and maps cell type annotations — all in a single call.</p>
+<p>We raise the number of landmarks from the default 5,000 to 10,000
+with <code>.tot.landmarks</code>. Landmarks are sampled at random, and
+rare populations such as haematopoietic progenitors and plasmacytoid
+dendritic cells are represented by only a few dozen landmarks. With
+5,000 landmarks, the progenitor signal described in Step 4 (plsD2)
+replicated in 7 of 10 random seeds; with 10,000 it replicated in all 10.
+For your own data, if results hinge on rare populations, check that they
+hold across a few values of <code>.seed</code>, and increase
+<code>.tot.landmarks</code> if they do not.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">lm.cells</span> <span class="op">&lt;-</span></span>
 <span>  <span class="fu">tinydenseR</span><span class="fu">::</span><span class="fu"><a href="../reference/RunTDR.html">RunTDR</a></span><span class="op">(</span></span>
@@ -263,6 +272,7 @@ profiles, and maps cell type annotations — all in a single call.</p>
 <span>    .assay.type <span class="op">=</span> <span class="st">"RNA"</span>,</span>
 <span>    .celltype.vec <span class="op">=</span> <span class="st">"cell_type"</span>,</span>
 <span>    .label.confidence <span class="op">=</span> <span class="fl">0.5</span>,</span>
+<span>    .tot.landmarks <span class="op">=</span> <span class="fl">10000</span>, <span class="co"># more landmarks for rare populations (see above)</span></span>
 <span>    .verbose <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>    .seed <span class="op">=</span> <span class="fl">123</span> <span class="co"># for reproducibility</span></span>
 <span>  <span class="op">)</span></span></code></pre></div>
@@ -709,7 +719,7 @@ and NK cell regions.</p>
 <h4 id="interpretation-1">Interpretation<a class="anchor" aria-label="anchor" href="#interpretation-1"></a>
 </h4>
 <p>Analysis of plsD2 loadings reveals the progenitor-like
-cell-associated genes CD34, CYTL1 and PRSS57 to be highly expressed in
+cell-associated genes CD34, PROM1 and CRHBP to be highly expressed in
 landmarks with the highest plsD2 scores, while the pDC-associated genes
 CLEC4C, LILRA4 and TPM2 are highly expressed in landmarks with low plsD2
 scores. Furthermore, the NK cell-associated genes NKG7, PRF1, CST7,
@@ -777,7 +787,7 @@ early critical vs. mild COVID-19.</li>
 <li>
 <strong>plsD2</strong> resolves a secondary severity-associated axis
 of hematopoietic stress, with progenitor-like cell-associated genes
-(CD34, CYTL1, PRSS57) at one extreme and pDC- (CLEC4C, LILRA4, TPM2) and
+(CD34, PROM1, CRHBP) at one extreme and pDC- (CLEC4C, LILRA4, TPM2) and
 NK cell-associated programs at the other, consistent with emergency
 myelopoiesis and impaired antiviral innate immunity in critical
 cases.</li>

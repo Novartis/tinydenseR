@@ -157,6 +157,18 @@ This two-pass approach ensures landmarks are representative of global
 (not just sample-specific) variation patterns. Leverage score sampling
 prioritizes cells in high-variance regions while maintaining diversity.
 
+**Number of landmarks and rare populations:** The number of landmarks is
+set by `.prop.landmarks` and `.tot.landmarks` in
+[`setup.tdr.obj`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.md)
+(or
+[`RunTDR()`](https://opensource.nibr.com/tinydenseR/reference/RunTDR.md)).
+Landmarks are sampled at random, so rare populations are represented by
+few landmarks and their downstream signals can vary with `.seed`. If
+results depend on rare populations, check that they hold across several
+seeds, and increase `.tot.landmarks` if they do not (see the scRNA-seq
+article, where raising it from 5,000 to 10,000 made a progenitor signal
+replicate across all ten seeds tested).
+
 **Optional Harmony integration:** If `.harmony.var` was specified in
 `setup.tdr.obj`, performs batch correction on landmark PC/SVD
 embeddings. This creates a Symphony reference object for mapping query

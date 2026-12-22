@@ -80,7 +80,10 @@ get.subset(
 
 - .tot.landmarks:
 
-  Integer. Maximum total number of landmarks. Default 5000.
+  Integer. Maximum total number of landmarks. Default 5000. Rare cell
+  populations are represented by few landmarks; if results depend on
+  them, check that they hold across several values of `.seed`, and
+  increase `.tot.landmarks` if they do not.
 
 - .min.cells.per.sample:
 

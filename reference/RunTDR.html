@@ -9,7 +9,7 @@ landmark selection, graph construction, optional cell typing, and mapping."><met
 
     <a class="navbar-brand me-2" href="../index.html">tinydenseR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.1.0000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.0000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -287,7 +287,11 @@ included.</p></dd>
 
 
 <dt id="arg--tot-landmarks">.tot.landmarks<a class="anchor" aria-label="anchor" href="#arg--tot-landmarks"></a></dt>
-<dd><p>Integer. Maximum total number of landmarks. Default 5000.</p></dd>
+<dd><p>Integer. Maximum total number of landmarks. Default 5000.
+Rare cell populations are represented by
+few landmarks; if results depend on them, check that they hold across
+several values of <code>.seed</code>, and increase <code>.tot.landmarks</code> if
+they do not.</p></dd>
 
 
 <dt id="arg--n-threads">.n.threads<a class="anchor" aria-label="anchor" href="#arg--n-threads"></a></dt>

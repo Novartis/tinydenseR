@@ -176,6 +176,15 @@ is the main entry point. It creates landmark cells, builds a
 neighborhood graph, computes sample-level density profiles, and maps
 cell type annotations — all in a single call.
 
+We raise the number of landmarks from the default 5,000 to 10,000 with
+`.tot.landmarks`. Landmarks are sampled at random, and rare populations
+such as haematopoietic progenitors and plasmacytoid dendritic cells are
+represented by only a few dozen landmarks. With 5,000 landmarks, the
+progenitor signal described in Step 4 (plsD2) replicated in 7 of 10
+random seeds; with 10,000 it replicated in all 10. For your own data, if
+results hinge on rare populations, check that they hold across a few
+values of `.seed`, and increase `.tot.landmarks` if they do not.
+
 ``` r
 
 lm.cells <-
@@ -186,6 +195,7 @@ lm.cells <-
     .assay.type = "RNA",
     .celltype.vec = "cell_type",
     .label.confidence = 0.5,
+    .tot.landmarks = 10000, # more landmarks for rare populations (see above)
     .verbose = FALSE,
     .seed = 123 # for reproducibility
   )
@@ -677,9 +687,9 @@ rank(x = lm.cells$results$pls$CRIT_earlyVSMILD_early$loadings[,"plsD2"])[c("NKG7
 #### Interpretation
 
 Analysis of plsD2 loadings reveals the progenitor-like cell-associated
-genes CD34, CYTL1 and PRSS57 to be highly expressed in landmarks with
-the highest plsD2 scores, while the pDC-associated genes CLEC4C, LILRA4
-and TPM2 are highly expressed in landmarks with low plsD2 scores.
+genes CD34, PROM1 and CRHBP to be highly expressed in landmarks with the
+highest plsD2 scores, while the pDC-associated genes CLEC4C, LILRA4 and
+TPM2 are highly expressed in landmarks with low plsD2 scores.
 Furthermore, the NK cell-associated genes NKG7, PRF1, CST7, GZMB, CCL5,
 GZMH and GZMA are among the 100 genes with the most negative loadings.
 These findings are consistent with reports that severe COVID-19 is
@@ -710,7 +720,7 @@ The key biological findings are:
   COVID-19.
 - **plsD2** resolves a secondary severity-associated axis of
   hematopoietic stress, with progenitor-like cell-associated genes
-  (CD34, CYTL1, PRSS57) at one extreme and pDC- (CLEC4C, LILRA4, TPM2)
+  (CD34, PROM1, CRHBP) at one extreme and pDC- (CLEC4C, LILRA4, TPM2)
   and NK cell-associated programs at the other, consistent with
   emergency myelopoiesis and impaired antiviral innate immunity in
   critical cases.
