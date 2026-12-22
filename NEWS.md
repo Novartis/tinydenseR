@@ -23,6 +23,18 @@
   are unchanged.
 - With `.exc.vdj.mito.ribo.genes.from.hvg = FALSE`, results are unchanged.
 
+## Documentation
+
+- `?get.landmarks`, `?setup.tdr.obj`, `?RunTDR` and `?get.subset` now explain
+  that rare populations are represented by few landmarks: if results depend
+  on them, check that they hold across several values of `.seed`, and
+  increase `.tot.landmarks` if they do not. The default (5,000) is unchanged.
+- The scRNA-seq (COMBAT COVID-19) article now uses `.tot.landmarks = 10000`
+  and its figures are regenerated with this version. With 5,000 landmarks,
+  its plsD2 progenitor signal replicated in 7 of 10 random seeds; with
+  10,000, in all 10 (plsD1 and the plsD2 pDC and NK signals replicated in all
+  seeds either way).
+
 ---
 
 # tinydenseR 0.1.1.0000
