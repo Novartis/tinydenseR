@@ -769,11 +769,16 @@ get.landmarks.TDRObj <-
           mat@x <-
             log2(x = mat@x + 1)
           
-          # Select top HVGs by variance
+          # Select top HVGs by variance among the non-excluded genes (by name:
+          # positions in the reduced gene list do not apply to `mat`)
+          hvg.candidates <-
+            colnames(x = mat)[!colnames(x = mat) %in% vdj.mito.ribo]
           HVG <-
-            sparseMatrixStats::colVars(x = mat[,!colnames(x = mat) %in% vdj.mito.ribo]) |>
-            order(decreasing = TRUE) |>
-            utils::head(n = .nHVG)
+            hvg.candidates[
+              sparseMatrixStats::colVars(x = mat[,hvg.candidates]) |>
+                order(decreasing = TRUE) |>
+                utils::head(n = .nHVG)
+            ]
           
           mat <-
             mat[,HVG]

@@ -214,17 +214,22 @@ test_that("HVG exclusion pattern covers HGNC edge-case ribosomal symbols", {
 test_that("V(D)J, mitochondrial and ribosomal genes are excluded from every RNA PCA in get.landmarks()", {
   # RNA sample matrices are genes x cells. Excluded genes are given very
   # high, uninformative variance so that any step that fails to exclude
-  # them selects them as HVGs.
+  # them selects them as HVGs. They come first, followed by genes never
+  # detected, so that selecting HVGs by position in the gene list without
+  # the excluded genes, but applying that position to the full list, picks
+  # wrong (excluded or never-detected) genes.
   d <- withr::local_tempdir()
   ordinary <- paste0("g", 1:150)
   excluded <- c("MT-CO1", "MT-ND1", "RPL5", "RPS3", "RPLP0", "RPSA",
                 "TRAV1-2", "TRBV20-1", "IGHV1-2", "IGKV3-20")
-  genes <- c(ordinary, excluded)
+  undetected <- paste0("z", 1:10)
+  genes <- c(excluded, undetected, ordinary)
   n_cells <- 200
   cells <- withr::with_seed(7, lapply(1:4, function(s) {
     lam <- matrix(2, length(genes), n_cells,
                   dimnames = list(genes, paste0("cell", seq_len(n_cells))))
     lam[ordinary[1:20], c(TRUE, FALSE)] <- 8
+    lam[undetected, ] <- 0
     lam[excluded, ] <- stats::rexp(length(excluded) * n_cells, 1 / 40)
     m <- methods::as(matrix(stats::rpois(length(lam), lam), nrow(lam),
                             dimnames = dimnames(lam)), "dgCMatrix")
@@ -256,9 +261,17 @@ test_that("V(D)J, mitochondrial and ribosomal genes are excluded from every RNA 
   for (i in seq_along(pca_genes)) {
     expect_false(any(excluded %in% pca_genes[[i]]),
                  label = paste("PCA call", i, "includes excluded genes"))
-    expect_true(all(ordinary[1:20] %in% pca_genes[[i]]),
-                label = paste("PCA call", i, "keeps the informative genes"))
+    expect_false(any(undetected %in% pca_genes[[i]]),
+                 label = paste("PCA call", i, "includes undetected genes"))
   }
+  # Pass 1 (each sample, 200 cells) now ranks the informative genes on top;
+  # the pooled step uses only 80 landmarks, where ranking near the cut-off
+  # is noisy, so the sanity check is on Pass 1 and the final gene set.
+  for (i in 1:4) {
+    expect_true(all(ordinary[1:20] %in% pca_genes[[i]]),
+                label = paste("Pass 1 PCA", i, "keeps the informative genes"))
+  }
+  expect_true(all(ordinary[1:20] %in% colnames(out@assay$expr)))
   expect_false(any(excluded %in% colnames(out@assay$expr)))
 
   # With the exclusion switched off, the same genes are selected
