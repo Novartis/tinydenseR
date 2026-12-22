@@ -691,7 +691,7 @@ knitr::include_graphics("figures/scrnaseq-plsD2-gsea-1.png")
 #### Interpretation
 
 Analysis of plsD2 loadings reveals the progenitor-like cell-associated genes
-CD34, CYTL1 and PRSS57 to be highly expressed in landmarks with the highest
+CD34, PROM1 and CRHBP to be highly expressed in landmarks with the highest
 plsD2 scores, while the pDC-associated genes CLEC4C, LILRA4 and TPM2 are
 highly expressed in landmarks with low plsD2 scores. Furthermore, the NK
 cell-associated genes NKG7, PRF1, CST7, GZMB, CCL5, GZMH and GZMA are among
@@ -721,7 +721,7 @@ The key biological findings are:
   neutrophil degranulation-related inflammatory features from interferon
   alpha/gamma response programs in early critical vs. mild COVID-19.
 - **plsD2** resolves a secondary severity-associated axis of hematopoietic
-  stress, with progenitor-like cell-associated genes (CD34, CYTL1, PRSS57)
+  stress, with progenitor-like cell-associated genes (CD34, PROM1, CRHBP)
   at one extreme and pDC- (CLEC4C, LILRA4, TPM2) and NK cell-associated
   programs at the other, consistent with emergency myelopoiesis and impaired
   antiviral innate immunity in critical cases.
