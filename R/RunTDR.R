@@ -2077,6 +2077,150 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 }
 
 
+#' Set up a TDRObj from a single gene-by-cell matrix, for step-wise use
+#'
+#' Builds the \code{\linkS4class{TDRObj}} that \code{RunTDR()} builds from a
+#' BPCells \code{IterableMatrix} or a \code{dgCMatrix} before its first
+#' pipeline step, so that the steps can be run one at a time, for example
+#' to choose cache settings in \code{\link{get.map}} or to skip
+#' \code{\link{get.embedding}}.  Samples, their order, the
+#' \code{.min.cells.per.sample} filter and the sample-level metadata are the
+#' same as in \code{RunTDR()}, which uses the same code.
+#'
+#' @details
+#' \strong{Same result as \code{RunTDR()}.}  For the same inputs and seed,
+#' \preformatted{
+#' x <- setup.tdr.obj.matrix(mat, .cell.meta, .sample.var = "sample")
+#' x <- get.landmarks(x, .seed = 123)
+#' x <- get.graph(x, .seed = 123)
+#' x <- import_cell_annotations(x, .cell.meta = meta.kept,
+#'                              .sample.var = "sample")    # as RunTDR() does
+#' x <- get.map(x, .seed = 123)
+#' }
+#' gives the same object as \code{RunTDR(mat, .cell.meta, .sample.var =
+#' "sample", .seed = 123)} before its final \code{get.embedding()} step.
+#' \code{RunTDR()} passes \code{.celltype.vec} to
+#' \code{import_cell_annotations()}; do the same to activate that column.
+#'
+#' \strong{Cell annotations.}  \code{\link{import_cell_annotations}} imports
+#' character or factor per-cell columns (convert logical flags, e.g. with
+#' \code{factor()}).  Its \code{.cell.meta} must hold exactly the cells kept
+#' in the object, i.e. without samples dropped by
+#' \code{.min.cells.per.sample} and cells absent from \code{x}:
+#' \preformatted{
+#' meta.kept <- .cell.meta[rownames(.cell.meta) \%in\% colnames(mat) &
+#'                         .cell.meta$sample \%in\% rownames(x@metadata), ]
+#' }
+#'
+#' \strong{What the object holds.}  The matrix is kept by reference in
+#' \code{@config$source.env}.  For a BPCells \code{IterableMatrix} opened
+#' from a directory (\code{BPCells::open_matrix_dir()}), \code{saveRDS()} of
+#' the object stores only that reference (the directory path and the cell and
+#' gene names), never the counts: the BPCells directory must stay at its path
+#' for the object to read expression data later.  A \code{dgCMatrix} is held
+#' in memory and is saved with the object.
+#'
+#' For a persisted, write-once cache that outlives the session, map with
+#' \code{get.map(x, .cache.on.disk = TRUE, .cache.persist = TRUE,
+#' .cache.path = <folder outside tempdir()>)}; see \code{?get.map}.
+#'
+#' @param x A gene-by-cell count matrix: a BPCells \code{IterableMatrix}
+#'   (e.g.\ from \code{BPCells::open_matrix_dir()}) or a \code{dgCMatrix}.
+#'   Column names are the cell IDs and must be unique (prefix them with the
+#'   library or sample when matrices are concatenated).
+#' @param .cell.meta A \code{data.frame} of per-cell metadata with one row
+#'   per cell and rownames equal to \code{colnames(x)}.  Cells absent from
+#'   \code{.cell.meta} are dropped with a warning.
+#' @param .sample.var Character(1).  Column of \code{.cell.meta} naming each
+#'   cell's sample.  Columns constant within every sample become the
+#'   sample-level metadata (\code{@metadata}).
+#' @param .assay.type Character.  Only \code{"RNA"} is supported.
+#' @param .harmony.var Character vector of sample-level columns to correct
+#'   with Harmony in \code{get.landmarks()}, or \code{NULL} (default, no
+#'   batch correction), as in \code{\link{setup.tdr.obj}}.
+#' @param .celltype.vec Character(1) or \code{NULL}.  Column of
+#'   \code{.cell.meta} with per-cell labels, recorded as in \code{RunTDR()};
+#'   pass it to \code{import_cell_annotations()} to make it the active
+#'   celltyping (see Details).
+#' @param .min.cells.per.sample Integer.  Samples with fewer cells are
+#'   dropped.  Default 10.
+#' @param .prop.landmarks,.tot.landmarks Proportion of cells sampled as
+#'   landmarks, and its cap.  See \code{\link{setup.tdr.obj}}.
+#' @param .n.threads Integer.  Number of threads.
+#' @param .verbose Logical.  Print messages.  Default \code{TRUE}.
+#'
+#' @return A \code{\linkS4class{TDRObj}} ready for \code{\link{get.landmarks}}.
+#'
+#' @seealso \code{\link{RunTDR}}, \code{\link{get.landmarks}},
+#'   \code{\link{get.graph}}, \code{\link{get.map}},
+#'   \code{\link{import_cell_annotations}}
+#'
+#' @examples
+#' \dontrun{
+#' mat <- BPCells::open_matrix_dir("/data/project/counts_bpcells")
+#' x <- setup.tdr.obj.matrix(mat, .cell.meta = cell.meta,
+#'                           .sample.var = "sample")
+#' x <- get.landmarks(x, .seed = 123)
+#' x <- get.graph(x, .seed = 123)
+#' x <- get.map(x, .seed = 123, .cache.on.disk = TRUE,
+#'              .cache.persist = TRUE, .cache.path = "/data/project/cache")
+#' saveRDS(x, "/data/project/tdr.rds")
+#' }
+#' @export
+setup.tdr.obj.matrix <- function(x,
+                                 .cell.meta,
+                                 .sample.var,
+                                 .assay.type = "RNA",
+                                 .harmony.var = NULL,
+                                 .celltype.vec = NULL,
+                                 .min.cells.per.sample = 10,
+                                 .prop.landmarks = 0.1,
+                                 .tot.landmarks = 5000,
+                                 .n.threads = if (is.hpc()) {
+                                   max(RhpcBLASctl::blas_get_num_procs(),
+                                       RhpcBLASctl::omp_get_num_procs(),
+                                       RhpcBLASctl::omp_get_max_threads(),
+                                       na.rm = TRUE)
+                                 } else {
+                                   parallel::detectCores(logical = TRUE)
+                                 },
+                                 .verbose = TRUE) {
+
+  if (!inherits(x, c("IterableMatrix", "dgCMatrix"))) {
+    stop("x must be a BPCells IterableMatrix or a dgCMatrix ",
+         "(genes x cells). Provided: ", class(x)[1])
+  }
+  if (!identical(.assay.type, "RNA")) {
+    stop("setup.tdr.obj.matrix() only supports .assay.type = 'RNA'.")
+  }
+  if (is.null(colnames(x))) {
+    stop("Matrix must have colnames (cell IDs) for RNA assay type.")
+  }
+  if (anyDuplicated(colnames(x))) {
+    dup <- unique(colnames(x)[duplicated(colnames(x))])
+    stop("colnames(x) (cell IDs) must be unique; ", length(dup),
+         " are duplicated (e.g. ", paste(utils::head(dup, 3), collapse = ", "),
+         "). Prefix cell IDs with their library or sample.")
+  }
+
+  .prepare_tdr_matrix(
+    x = x,
+    .cell.meta = .cell.meta,
+    .sample.var = .sample.var,
+    .assay.type = .assay.type,
+    .harmony.var = .harmony.var,
+    .markers = NULL,
+    .celltype.vec = .celltype.vec,
+    .min.cells.per.sample = .min.cells.per.sample,
+    .verbose = .verbose,
+    .seed = NULL,
+    .prop.landmarks = .prop.landmarks,
+    .tot.landmarks = .tot.landmarks,
+    .n.threads = .n.threads
+  )$tdr.obj
+}
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Internal: shared implementation for all matrix backends
 # ──────────────────────────────────────────────────────────────────────

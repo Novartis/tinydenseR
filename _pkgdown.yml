@@ -35,6 +35,7 @@ reference:
   - TDRObj-class
   - TDRObj
   - setup.tdr.obj
+  - setup.tdr.obj.matrix
   - is.TDRObj
 
 - title: Differential Density Analysis
