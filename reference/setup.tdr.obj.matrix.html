@@ -5,13 +5,17 @@ pipeline step, so that the steps can be run one at a time, for example
 to choose cache settings in get.map or to skip
 get.embedding.  Samples, their order, the
 .min.cells.per.sample filter and the sample-level metadata are the
-same as in RunTDR(), which uses the same code."><meta property="og:description" content="Builds the TDRObj that RunTDR() builds from a
+same as in RunTDR(), which uses the same code.  The sample-level
+metadata can instead be given as a table with one row per sample
+(.meta)."><meta property="og:description" content="Builds the TDRObj that RunTDR() builds from a
 BPCells IterableMatrix or a dgCMatrix before its first
 pipeline step, so that the steps can be run one at a time, for example
 to choose cache settings in get.map or to skip
 get.embedding.  Samples, their order, the
 .min.cells.per.sample filter and the sample-level metadata are the
-same as in RunTDR(), which uses the same code."><meta property="og:image" content="https://opensource.nibr.com/tinydenseR/logo.png"></head><body>
+same as in RunTDR(), which uses the same code.  The sample-level
+metadata can instead be given as a table with one row per sample
+(.meta)."><meta property="og:image" content="https://opensource.nibr.com/tinydenseR/logo.png"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -19,7 +23,7 @@ same as in RunTDR(), which uses the same code."><meta property="og:image" conten
 
     <a class="navbar-brand me-2" href="../index.html">tinydenseR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3.0000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.4.0000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -59,7 +63,9 @@ pipeline step, so that the steps can be run one at a time, for example
 to choose cache settings in <code><a href="get.map.html">get.map</a></code> or to skip
 <code><a href="get.embedding.html">get.embedding</a></code>.  Samples, their order, the
 <code>.min.cells.per.sample</code> filter and the sample-level metadata are the
-same as in <code><a href="RunTDR.html">RunTDR()</a></code>, which uses the same code.</p>
+same as in <code><a href="RunTDR.html">RunTDR()</a></code>, which uses the same code.  The sample-level
+metadata can instead be given as a table with one row per sample
+(<code>.meta</code>).</p>
     </div>
 
     <div class="section level2">
@@ -81,7 +87,8 @@ same as in <code><a href="RunTDR.html">RunTDR()</a></code>, which uses the same 
 <span>    <span class="op">}</span> <span class="kw">else</span> <span class="op">{</span></span>
 <span>     <span class="fu">parallel</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/parallel/detectCores.html" class="external-link">detectCores</a></span><span class="op">(</span>logical <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span> <span class="op">}</span>,</span>
-<span>  .verbose <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  .verbose <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  .meta <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -104,8 +111,8 @@ per cell and rownames equal to <code>colnames(x)</code>.  Cells absent from
 
 <dt id="arg--sample-var">.sample.var<a class="anchor" aria-label="anchor" href="#arg--sample-var"></a></dt>
 <dd><p>Character(1).  Column of <code>.cell.meta</code> naming each
-cell's sample.  Columns constant within every sample become the
-sample-level metadata (<code>@metadata</code>).</p></dd>
+cell's sample.  Without <code>.meta</code>, columns constant within every
+sample become the sample-level metadata (<code>@metadata</code>).</p></dd>
 
 
 <dt id="arg--assay-type">.assay.type<a class="anchor" aria-label="anchor" href="#arg--assay-type"></a></dt>
@@ -115,7 +122,8 @@ sample-level metadata (<code>@metadata</code>).</p></dd>
 <dt id="arg--harmony-var">.harmony.var<a class="anchor" aria-label="anchor" href="#arg--harmony-var"></a></dt>
 <dd><p>Character vector of sample-level columns to correct
 with Harmony in <code><a href="get.landmarks.html">get.landmarks()</a></code>, or <code>NULL</code> (default, no
-batch correction), as in <code><a href="setup.tdr.obj.html">setup.tdr.obj</a></code>.</p></dd>
+batch correction), as in <code><a href="setup.tdr.obj.html">setup.tdr.obj</a></code>.  With
+<code>.meta</code>, columns of <code>.meta</code>.</p></dd>
 
 
 <dt id="arg--celltype-vec">.celltype.vec<a class="anchor" aria-label="anchor" href="#arg--celltype-vec"></a></dt>
@@ -146,6 +154,12 @@ landmarks, and its cap.  See <code><a href="setup.tdr.obj.html">setup.tdr.obj</a
 <dt id="arg--verbose">.verbose<a class="anchor" aria-label="anchor" href="#arg--verbose"></a></dt>
 <dd><p>Logical.  Print messages.  Default <code>TRUE</code>.</p></dd>
 
+
+<dt id="arg--meta">.meta<a class="anchor" aria-label="anchor" href="#arg--meta"></a></dt>
+<dd><p><code>NULL</code> (default) or a <code>data.frame</code> of sample-level
+metadata, one row per sample, row names = sample IDs.  See
+"Sample-level metadata" in Details.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -163,7 +177,27 @@ landmarks, and its cap.  See <code><a href="setup.tdr.obj.html">setup.tdr.obj</a
 "sample", .seed = 123)</code> before its final <code><a href="get.embedding.html">get.embedding()</a></code> step.
 <code><a href="RunTDR.html">RunTDR()</a></code> passes <code>.celltype.vec</code> to
 <code><a href="import_cell_annotations.html">import_cell_annotations()</a></code>; do the same to activate that column.</p>
-<p><strong>Cell annotations.</strong>  <code><a href="import_cell_annotations.html">import_cell_annotations</a></code> imports
+<p><strong>Sample-level metadata.</strong>  With <code>.meta = NULL</code> (default),
+the columns of <code>.cell.meta</code> that are constant within every sample
+become the sample-level metadata (<code>@metadata</code>), as in
+<code><a href="RunTDR.html">RunTDR()</a></code>.  Alternatively, give <code>.meta</code>: a <code>data.frame</code>
+with one row per sample and the sample IDs (the values of
+<code>.cell.meta[[.sample.var]]</code>) as row names, which must be unique.
+<code>.cell.meta</code> then needs only the <code>.sample.var</code> column, so
+sample-level columns need not be repeated on every cell.</p><ul><li><p>Every sample with cells in <code>x</code> must have a row in
+<code>.meta</code>, including samples then dropped by
+<code>.min.cells.per.sample</code>; rows of other samples are ignored.</p></li>
+<li><p><code>@metadata</code> holds the rows of the samples kept, in the same
+order as without <code>.meta</code>, and <code>.meta</code>'s columns with their
+types unchanged (e.g.\ <code>POSIXct</code> with its time zone,
+<code>Date</code>, factor levels), followed by the computed columns
+<code>n.perSample</code>, <code>n.cells</code> and <code>log10.n.cells</code>.
+<code>.meta</code> must not have columns with these names.</p></li>
+<li><p>No column of <code>.cell.meta</code> is added to <code>@metadata</code>, even
+one constant within each sample; per-cell columns remain available
+to <code><a href="import_cell_annotations.html">import_cell_annotations()</a></code>.</p></li>
+<li><p><code>.harmony.var</code> must name columns of <code>.meta</code>.</p></li>
+</ul><p><strong>Cell annotations.</strong>  <code><a href="import_cell_annotations.html">import_cell_annotations</a></code> imports
 character or factor per-cell columns (convert logical flags, e.g. with
 <code><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor()</a></code>).  Call it after <code><a href="get.landmarks.html">get.landmarks()</a></code> and
 <code><a href="get.graph.html">get.graph()</a></code>, as above; before <code><a href="get.landmarks.html">get.landmarks()</a></code> it stops with
@@ -204,6 +238,10 @@ held in memory and is saved with the object.</p>
 <span class="r-in"><span><span class="va">x</span> <span class="op">&lt;-</span> <span class="fu"><a href="get.map.html">get.map</a></span><span class="op">(</span><span class="va">x</span>, .seed <span class="op">=</span> <span class="fl">123</span>, .cache.on.disk <span class="op">=</span> <span class="cn">TRUE</span>,</span></span>
 <span class="r-in"><span>             .cache.persist <span class="op">=</span> <span class="cn">TRUE</span>, .cache.path <span class="op">=</span> <span class="st">"/data/project/cache"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">saveRDS</a></span><span class="op">(</span><span class="va">x</span>, <span class="st">"/data/project/tdr.rds"</span><span class="op">)</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Sample-level columns in their own table, one row per sample</span></span></span>
+<span class="r-in"><span><span class="va">x</span> <span class="op">&lt;-</span> <span class="fu">setup.tdr.obj.matrix</span><span class="op">(</span><span class="va">mat</span>, .cell.meta <span class="op">=</span> <span class="va">cell.meta</span><span class="op">[</span>, <span class="st">"sample"</span>, drop <span class="op">=</span> <span class="cn">FALSE</span><span class="op">]</span>,</span></span>
+<span class="r-in"><span>                          .sample.var <span class="op">=</span> <span class="st">"sample"</span>, .meta <span class="op">=</span> <span class="va">sample.meta</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

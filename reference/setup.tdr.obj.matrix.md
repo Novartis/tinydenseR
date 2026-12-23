@@ -13,7 +13,8 @@ or to skip
 Samples, their order, the `.min.cells.per.sample` filter and the
 sample-level metadata are the same as in
 [`RunTDR()`](https://opensource.nibr.com/tinydenseR/reference/RunTDR.md),
-which uses the same code.
+which uses the same code. The sample-level metadata can instead be given
+as a table with one row per sample (`.meta`).
 
 ## Usage
 
@@ -35,7 +36,8 @@ setup.tdr.obj.matrix(
     } else {
      parallel::detectCores(logical = TRUE)
  },
-  .verbose = TRUE
+  .verbose = TRUE,
+  .meta = NULL
 )
 ```
 
@@ -57,8 +59,8 @@ setup.tdr.obj.matrix(
 - .sample.var:
 
   Character(1). Column of `.cell.meta` naming each cell's sample.
-  Columns constant within every sample become the sample-level metadata
-  (`@metadata`).
+  Without `.meta`, columns constant within every sample become the
+  sample-level metadata (`@metadata`).
 
 - .assay.type:
 
@@ -70,6 +72,7 @@ setup.tdr.obj.matrix(
   [`get.landmarks()`](https://opensource.nibr.com/tinydenseR/reference/get.landmarks.md),
   or `NULL` (default, no batch correction), as in
   [`setup.tdr.obj`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.md).
+  With `.meta`, columns of `.meta`.
 
 - .celltype.vec:
 
@@ -103,6 +106,12 @@ setup.tdr.obj.matrix(
 
   Logical. Print messages. Default `TRUE`.
 
+- .meta:
+
+  `NULL` (default) or a `data.frame` of sample-level metadata, one row
+  per sample, row names = sample IDs. See "Sample-level metadata" in
+  Details.
+
 ## Value
 
 A
@@ -133,6 +142,31 @@ step.
 passes `.celltype.vec` to
 [`import_cell_annotations()`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md);
 do the same to activate that column.
+
+**Sample-level metadata.** With `.meta = NULL` (default), the columns of
+`.cell.meta` that are constant within every sample become the
+sample-level metadata (`@metadata`), as in
+[`RunTDR()`](https://opensource.nibr.com/tinydenseR/reference/RunTDR.md).
+Alternatively, give `.meta`: a `data.frame` with one row per sample and
+the sample IDs (the values of `.cell.meta[[.sample.var]]`) as row names,
+which must be unique. `.cell.meta` then needs only the `.sample.var`
+column, so sample-level columns need not be repeated on every cell.
+
+- Every sample with cells in `x` must have a row in `.meta`, including
+  samples then dropped by `.min.cells.per.sample`; rows of other samples
+  are ignored.
+
+- `@metadata` holds the rows of the samples kept, in the same order as
+  without `.meta`, and `.meta`'s columns with their types unchanged
+  (e.g.\\ `POSIXct` with its time zone, `Date`, factor levels), followed
+  by the computed columns `n.perSample`, `n.cells` and `log10.n.cells`.
+  `.meta` must not have columns with these names.
+
+- No column of `.cell.meta` is added to `@metadata`, even one constant
+  within each sample; per-cell columns remain available to
+  [`import_cell_annotations()`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md).
+
+- `.harmony.var` must name columns of `.meta`.
 
 **Cell annotations.**
 [`import_cell_annotations`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md)
@@ -188,5 +222,9 @@ x <- get.graph(x, .seed = 123)
 x <- get.map(x, .seed = 123, .cache.on.disk = TRUE,
              .cache.persist = TRUE, .cache.path = "/data/project/cache")
 saveRDS(x, "/data/project/tdr.rds")
+
+# Sample-level columns in their own table, one row per sample
+x <- setup.tdr.obj.matrix(mat, .cell.meta = cell.meta[, "sample", drop = FALSE],
+                          .sample.var = "sample", .meta = sample.meta)
 } # }
 ```
