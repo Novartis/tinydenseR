@@ -1,3 +1,25 @@
+# tinydenseR 0.1.4.0000
+
+## New features
+
+- **`setup.tdr.obj.matrix()` takes a sample-level metadata table
+  (`.meta`).** One row per sample, with the sample IDs (the values of
+  `.cell.meta[[.sample.var]]`) as unique row names, as in `setup.tdr.obj()`.
+  `.cell.meta` then needs only the sample column: sample-level columns no
+  longer have to be repeated on every cell.
+  - Every sample with cells in the matrix must have a row, including samples
+    dropped by `.min.cells.per.sample`; other rows are ignored.
+  - `@metadata` holds `.meta`'s rows for the samples kept, in the same order
+    as without `.meta`, with column types unchanged (e.g. `POSIXct` and its
+    time zone, `Date`, factor levels), followed by `n.perSample`, `n.cells`
+    and `log10.n.cells`. Columns with these names in `.meta` are an error.
+  - No `.cell.meta` column is added to `@metadata` when `.meta` is given;
+    per-cell columns stay available to `import_cell_annotations()`.
+    `.harmony.var` must name columns of `.meta`.
+  - With `.meta = NULL` (default), the behaviour is unchanged.
+
+---
+
 # tinydenseR 0.1.3.0000
 
 ## New features
