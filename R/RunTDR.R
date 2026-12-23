@@ -2104,7 +2104,9 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 #'
 #' \strong{Cell annotations.}  \code{\link{import_cell_annotations}} imports
 #' character or factor per-cell columns (convert logical flags, e.g. with
-#' \code{factor()}).  Its \code{.cell.meta} must hold exactly the cells kept
+#' \code{factor()}).  Call it after \code{get.landmarks()} and
+#' \code{get.graph()}, as above; before \code{get.landmarks()} it stops with
+#' an error.  Its \code{.cell.meta} must hold exactly the cells kept
 #' in the object, i.e. without samples dropped by
 #' \code{.min.cells.per.sample} and cells absent from \code{x}:
 #' \preformatted{
@@ -2117,8 +2119,10 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 #' from a directory (\code{BPCells::open_matrix_dir()}), \code{saveRDS()} of
 #' the object stores only that reference (the directory path and the cell and
 #' gene names), never the counts: the BPCells directory must stay at its path
-#' for the object to read expression data later.  A \code{dgCMatrix} is held
-#' in memory and is saved with the object.
+#' for the object to read expression data later.  The saved size therefore
+#' grows with the number of cells (cell names and per-sample cell indices,
+#' around ten bytes per cell), not with the counts.  A \code{dgCMatrix} is
+#' held in memory and is saved with the object.
 #'
 #' For a persisted, write-once cache that outlives the session, map with
 #' \code{get.map(x, .cache.on.disk = TRUE, .cache.persist = TRUE,
@@ -2139,9 +2143,13 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 #'   with Harmony in \code{get.landmarks()}, or \code{NULL} (default, no
 #'   batch correction), as in \code{\link{setup.tdr.obj}}.
 #' @param .celltype.vec Character(1) or \code{NULL}.  Column of
-#'   \code{.cell.meta} with per-cell labels, recorded as in \code{RunTDR()};
-#'   pass it to \code{import_cell_annotations()} to make it the active
-#'   celltyping (see Details).
+#'   \code{.cell.meta} with per-cell labels.  Setup only records the labels
+#'   in the object, as \code{RunTDR()} does (one label per cell, which adds
+#'   to the saved size); \code{get.landmarks()}, \code{get.graph()} and
+#'   \code{get.map()} do not use them.  To make the column the active
+#'   celltyping, pass \code{.celltype.vec} to
+#'   \code{import_cell_annotations()} (see Details); it is not needed here
+#'   for step-wise runs.
 #' @param .min.cells.per.sample Integer.  Samples with fewer cells are
 #'   dropped.  Default 10.
 #' @param .prop.landmarks,.tot.landmarks Proportion of cells sampled as

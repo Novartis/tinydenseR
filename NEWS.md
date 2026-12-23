@@ -14,9 +14,16 @@
   (`.harmony.var`) is optional. Cell IDs (`colnames`) must be unique.
 - A BPCells matrix is kept by reference: `saveRDS()` of the object stores the
   directory path and cell and gene names, not the counts, so the BPCells
-  directory must stay at its path. A `dgCMatrix` is saved with the object.
-  The persisted, write-once cache (`get.map(.cache.persist = TRUE)`) works
-  with this backend.
+  directory must stay at its path. The saved size grows with the number of
+  cells (around ten bytes per cell), not with the counts. A `dgCMatrix` is
+  saved with the object. The persisted, write-once cache
+  (`get.map(.cache.persist = TRUE)`) works with this backend.
+
+## Bug fixes
+
+- `import_cell_annotations()` now stops with a clear message when the object
+  has no landmarks yet. Called before `get.landmarks()`, it used to store
+  empty annotations without a warning, and `get.map()` failed later.
 
 ---
 

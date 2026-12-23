@@ -23,9 +23,10 @@ library(tinydenseR)
 
 # Five libraries concatenated column-wise, in non-alphabetical order; libE
 # has fewer cells than .min.cells.per.sample and is dropped. `scale`
-# multiplies the expression level (more non-zero entries, same cells).
-.sm_data <- function(dir, scale = 1, seed = 7) {
-  libs <- c(libC = 160, libA = 160, libE = 6, libB = 160, libD = 160)
+# multiplies the expression level (more non-zero entries, same cells);
+# `n` is the number of cells in each of the four libraries kept.
+.sm_data <- function(dir, scale = 1, seed = 7, n = 160) {
+  libs <- c(libC = n, libA = n, libE = 6, libB = n, libD = n)
   genes <- c(paste0("g", 1:150), "MT-CO1", "RPL5")
   lib <- rep(names(libs), times = libs)
   cell_ids <- paste0(lib, "_AAAC", sequence(libs))
@@ -55,6 +56,16 @@ library(tinydenseR)
     stringsAsFactors = FALSE
   )
   list(bp = BPCells::open_matrix_dir(dir), dgc = dgc, meta = meta, dir = dir)
+}
+
+# Size of an object saved with saveRDS(), and of a BPCells directory
+.sm_rds_size <- function(o) {
+  f <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(o, f)
+  file.size(f)
+}
+.sm_dir_size <- function(p) {
+  sum(file.size(list.files(p, full.names = TRUE, recursive = TRUE)))
 }
 
 # Cells kept in the object (see ?setup.tdr.obj.matrix, "Cell annotations")
@@ -97,6 +108,7 @@ library(tinydenseR)
 # ── Same result as RunTDR() ─────────────────────────────────────────────
 
 test_that("setup.tdr.obj.matrix() + steps give RunTDR()'s object before get.embedding()", {
+  skip_if_not_installed("BPCells")
   fx <- .sm_data(withr::local_tempdir())
   run <- suppressMessages(suppressWarnings(
     RunTDR(fx$bp, .cell.meta = fx$meta, .sample.var = "sample",
@@ -115,6 +127,7 @@ test_that("setup.tdr.obj.matrix() + steps give RunTDR()'s object before get.embe
 })
 
 test_that("a dgCMatrix gives the same result as the BPCells matrix", {
+  skip_if_not_installed("BPCells")
   fx <- .sm_data(withr::local_tempdir())
   a <- suppressWarnings(.sm_steps(
     setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .verbose = FALSE),
@@ -131,6 +144,7 @@ test_that("a dgCMatrix gives the same result as the BPCells matrix", {
 # ── Sample handling ─────────────────────────────────────────────────────
 
 test_that("samples, their order, filtering and sample-level metadata match RunTDR()", {
+  skip_if_not_installed("BPCells")
   fx <- .sm_data(withr::local_tempdir())
   x <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .verbose = FALSE)
 
@@ -159,6 +173,7 @@ test_that("samples, their order, filtering and sample-level metadata match RunTD
 })
 
 test_that("setup.tdr.obj.matrix() validates its inputs", {
+  skip_if_not_installed("BPCells")
   fx <- .sm_data(withr::local_tempdir())
   expect_error(setup.tdr.obj.matrix(as.matrix(fx$dgc), fx$meta, "sample"),
                "x must be a BPCells IterableMatrix or a dgCMatrix", fixed = TRUE)
@@ -175,6 +190,7 @@ test_that("setup.tdr.obj.matrix() validates its inputs", {
 # ── Harmony is optional ─────────────────────────────────────────────────
 
 test_that(".harmony.var works as in setup.tdr.obj() and matches RunTDR()", {
+  skip_if_not_installed("BPCells")
   fx <- .sm_data(withr::local_tempdir())
   x <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .harmony.var = "batch",
                             .verbose = FALSE)
@@ -200,6 +216,7 @@ test_that(".harmony.var works as in setup.tdr.obj() and matches RunTDR()", {
 # ── Persisted cache, saved object, separate session ─────────────────────
 
 test_that("the persisted cache works with the matrix backend, also in another R session", {
+  skip_if_not_installed("BPCells")
   skip_on_cran()
   d <- .cp_durable_dir()
   fx <- .sm_data(file.path(d, "counts_bpcells"))
@@ -241,24 +258,19 @@ test_that("the persisted cache works with the matrix backend, also in another R 
 })
 
 test_that("the saved object references the BPCells directory and holds none of its counts", {
+  skip_if_not_installed("BPCells")
   d <- .cp_durable_dir()
-  rds_size <- function(o) {
-    f <- withr::local_tempfile(fileext = ".rds")
-    saveRDS(o, f)
-    file.size(f)
-  }
   # Same cells and genes; scale = 10 gives several times more non-zero counts
   lo <- .sm_data(file.path(d, "lo"), scale = 1)
   hi <- .sm_data(file.path(d, "hi"), scale = 10)
-  dir_size <- function(p) sum(file.size(list.files(p, full.names = TRUE, recursive = TRUE)))
-  expect_gt(dir_size(hi$dir), 2 * dir_size(lo$dir))
+  expect_gt(.sm_dir_size(hi$dir), 2 * .sm_dir_size(lo$dir))
 
   x_lo <- setup.tdr.obj.matrix(lo$bp, lo$meta, "sample", .verbose = FALSE)
   x_hi <- setup.tdr.obj.matrix(hi$bp, hi$meta, "sample", .verbose = FALSE)
   expect_s4_class(x_hi@config$source.env$mat, "IterableMatrix")
   # The object does not grow with the amount of data in the matrix
-  expect_lt(abs(rds_size(x_hi) - rds_size(x_lo)), 0.01 * rds_size(x_lo))
-  expect_lt(rds_size(x_hi), 0.25 * dir_size(hi$dir))
+  expect_lt(abs(.sm_rds_size(x_hi) - .sm_rds_size(x_lo)), 0.01 * .sm_rds_size(x_lo))
+  expect_lt(.sm_rds_size(x_hi), 0.25 * .sm_dir_size(hi$dir))
 
   # After the pipeline (persisted cache), reading expression still needs
   # the directory: the counts are not in the saved object
@@ -276,11 +288,44 @@ test_that("the saved object references the BPCells directory and holds none of i
                   methods::as("dgCMatrix")), 0)
 })
 
+test_that("with more cells the saved object grows by cell names and indices only", {
+  skip_if_not_installed("BPCells")
+  d <- withr::local_tempdir()
+  # Same genes and expression level; ten times the cells per library
+  few <- .sm_data(file.path(d, "few"), n = 160)
+  many <- .sm_data(file.path(d, "many"), n = 1600)
+  x_few <- setup.tdr.obj.matrix(few$bp, few$meta, "sample", .verbose = FALSE)
+  x_many <- setup.tdr.obj.matrix(many$bp, many$meta, "sample", .verbose = FALSE)
+  added <- sum(lengths(x_many@cells)) - sum(lengths(x_few@cells))
+  expect_identical(added, 4L * (1600L - 160L))
+
+  grow_rds <- .sm_rds_size(x_many) - .sm_rds_size(x_few)
+  grow_dir <- .sm_dir_size(many$dir) - .sm_dir_size(few$dir)
+  # The counts on disk grow with the cells
+  expect_gt(grow_dir, 5 * .sm_dir_size(few$dir))
+  # The saved object grows by a few bytes per added cell
+  expect_lt(grow_rds / added, 20)
+  # That growth is cell names and cell indices: a small multiple of the two
+  # saved on their own (the reference holds them for the matrix on disk and
+  # again for the cells kept)
+  names_idx <- .sm_rds_size(list(colnames(x_many@config$source.env$mat),
+                                 x_many@cells))
+  expect_lt(grow_rds, 3 * names_idx)
+})
+
 # ── Cell annotations ────────────────────────────────────────────────────
 
 test_that("import_cell_annotations() works on the object for categorical per-cell columns", {
+  skip_if_not_installed("BPCells")
   fx <- .sm_data(withr::local_tempdir())
   x <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .verbose = FALSE)
+
+  # Before get.landmarks() there are no landmarks to label: clear error
+  expect_error(import_cell_annotations(x, .cell.meta = .sm_kept(fx$meta, x),
+                                       .sample.var = "sample", .verbose = FALSE),
+               "No landmarks in the object: run get.landmarks() and get.graph()",
+               fixed = TRUE)
+
   x <- suppressWarnings(get.landmarks(x, .seed = 42, .verbose = FALSE))
   x <- get.graph(x, .seed = 42, .verbose = FALSE)
 

@@ -970,6 +970,12 @@ import_cell_annotations.TDRObj <-
               paste(qualifying_cols, collapse = ", "))
     }
 
+    # --- Labels are assigned to landmarks, so landmarks must exist ---
+    if (is.null(rownames(.tdr.obj@assay$expr))) {
+      stop("No landmarks in the object: run get.landmarks() and get.graph() ",
+           "before import_cell_annotations().")
+    }
+
     # --- Save current $ids state to restore if .celltype.vec is NULL ---
     ids_before <- .tdr.obj@landmark.annot$celltyping$ids
 
