@@ -72,3 +72,12 @@ Rplots.pdf
 /.quarto/
 **/*.quarto_ipynb
 README.html
+# Local environments, package-manager config and credentials
+.venv/
+node_modules/
+.npmrc
+pip.ini
+pip.conf
+_netrc
+.netrc
+*.pem
