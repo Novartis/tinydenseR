@@ -1,5 +1,52 @@
 # Changelog
 
+## tinydenseR 0.1.3.0000
+
+### New features
+
+- **[`setup.tdr.obj.matrix()`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.matrix.md)**
+  sets up a `TDRObj` from one gene-by-cell matrix (a BPCells
+  `IterableMatrix`, e.g. from `BPCells::open_matrix_dir()`, or a
+  `dgCMatrix`) and per-cell metadata, for running the pipeline step by
+  step:
+  [`get.landmarks()`](https://opensource.nibr.com/tinydenseR/reference/get.landmarks.md),
+  [`get.graph()`](https://opensource.nibr.com/tinydenseR/reference/get.graph.md),
+  optionally
+  [`import_cell_annotations()`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md),
+  and
+  [`get.map()`](https://opensource.nibr.com/tinydenseR/reference/get.map.md)
+  with any cache settings, without
+  [`get.embedding()`](https://opensource.nibr.com/tinydenseR/reference/get.embedding.md).
+  It returns the object
+  [`RunTDR()`](https://opensource.nibr.com/tinydenseR/reference/RunTDR.md)
+  builds from the same matrix before its first step (same samples,
+  sample order, `.min.cells.per.sample` filter and sample-level
+  metadata), so the steps give the same results as
+  [`RunTDR()`](https://opensource.nibr.com/tinydenseR/reference/RunTDR.md)
+  up to
+  [`get.embedding()`](https://opensource.nibr.com/tinydenseR/reference/get.embedding.md).
+  Harmony (`.harmony.var`) is optional. Cell IDs (`colnames`) must be
+  unique.
+- A BPCells matrix is kept by reference:
+  [`saveRDS()`](https://rdrr.io/r/base/readRDS.html) of the object
+  stores the directory path and cell and gene names, not the counts, so
+  the BPCells directory must stay at its path. The saved size grows with
+  the number of cells (around ten bytes per cell), not with the counts.
+  A `dgCMatrix` is saved with the object. The persisted, write-once
+  cache (`get.map(.cache.persist = TRUE)`) works with this backend.
+
+### Bug fixes
+
+- [`import_cell_annotations()`](https://opensource.nibr.com/tinydenseR/reference/import_cell_annotations.md)
+  now stops with a clear message when the object has no landmarks yet.
+  Called before
+  [`get.landmarks()`](https://opensource.nibr.com/tinydenseR/reference/get.landmarks.md),
+  it used to store empty annotations without a warning, and
+  [`get.map()`](https://opensource.nibr.com/tinydenseR/reference/get.map.md)
+  failed later.
+
+------------------------------------------------------------------------
+
 ## tinydenseR 0.1.2.0000
 
 ### Bug fixes

@@ -24,6 +24,8 @@ Entry points for running tinydenseR and managing TDRObj objects
 - [`setup.tdr.obj()`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.md)
   [`setup.lm.obj()`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.md)
   : Initialize tinydenseR object for landmark-based analysis
+- [`setup.tdr.obj.matrix()`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.matrix.md)
+  : Set up a TDRObj from a single gene-by-cell matrix, for step-wise use
 - [`is.TDRObj()`](https://opensource.nibr.com/tinydenseR/reference/is.TDRObj.md)
   : Check if an object is a TDRObj
 
@@ -332,6 +334,8 @@ Internal helper functions (not part of the public API)
 - [`setup.tdr.obj()`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.md)
   [`setup.lm.obj()`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.md)
   : Initialize tinydenseR object for landmark-based analysis
+- [`setup.tdr.obj.matrix()`](https://opensource.nibr.com/tinydenseR/reference/setup.tdr.obj.matrix.md)
+  : Set up a TDRObj from a single gene-by-cell matrix, for step-wise use
 - [`sim_trajectory_tdr`](https://opensource.nibr.com/tinydenseR/reference/sim_trajectory_tdr.md)
   : Simulated scRNA-seq trajectory with condition-dependent differential
   abundance

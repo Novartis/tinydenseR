@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">tinydenseR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.0000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.3.0000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,20 @@
       <small>Source: <a href="https://github.com/Novartis/tinydenseR/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.1.3.0000" id="tinydenser-0130000">tinydenseR 0.1.3.0000<a class="anchor" aria-label="anchor" href="#tinydenser-0130000"></a></h2>
+<div class="section level3">
+<h3 id="new-features-0-1-3-0000">New features<a class="anchor" aria-label="anchor" href="#new-features-0-1-3-0000"></a></h3>
+<ul><li>
+<strong><code><a href="../reference/setup.tdr.obj.matrix.html">setup.tdr.obj.matrix()</a></code></strong> sets up a <code>TDRObj</code> from one gene-by-cell matrix (a BPCells <code>IterableMatrix</code>, e.g. from <code>BPCells::open_matrix_dir()</code>, or a <code>dgCMatrix</code>) and per-cell metadata, for running the pipeline step by step: <code><a href="../reference/get.landmarks.html">get.landmarks()</a></code>, <code><a href="../reference/get.graph.html">get.graph()</a></code>, optionally <code><a href="../reference/import_cell_annotations.html">import_cell_annotations()</a></code>, and <code><a href="../reference/get.map.html">get.map()</a></code> with any cache settings, without <code><a href="../reference/get.embedding.html">get.embedding()</a></code>. It returns the object <code><a href="../reference/RunTDR.html">RunTDR()</a></code> builds from the same matrix before its first step (same samples, sample order, <code>.min.cells.per.sample</code> filter and sample-level metadata), so the steps give the same results as <code><a href="../reference/RunTDR.html">RunTDR()</a></code> up to <code><a href="../reference/get.embedding.html">get.embedding()</a></code>. Harmony (<code>.harmony.var</code>) is optional. Cell IDs (<code>colnames</code>) must be unique.</li>
+<li>A BPCells matrix is kept by reference: <code><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">saveRDS()</a></code> of the object stores the directory path and cell and gene names, not the counts, so the BPCells directory must stay at its path. The saved size grows with the number of cells (around ten bytes per cell), not with the counts. A <code>dgCMatrix</code> is saved with the object. The persisted, write-once cache (<code>get.map(.cache.persist = TRUE)</code>) works with this backend.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="bug-fixes-0-1-3-0000">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-1-3-0000"></a></h3>
+<ul><li>
+<code><a href="../reference/import_cell_annotations.html">import_cell_annotations()</a></code> now stops with a clear message when the object has no landmarks yet. Called before <code><a href="../reference/get.landmarks.html">get.landmarks()</a></code>, it used to store empty annotations without a warning, and <code><a href="../reference/get.map.html">get.map()</a></code> failed later.</li>
+</ul><hr></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.2.0000" id="tinydenser-0120000">tinydenseR 0.1.2.0000<a class="anchor" aria-label="anchor" href="#tinydenser-0120000"></a></h2>
 <div class="section level3">
