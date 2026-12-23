@@ -21,7 +21,8 @@ setup.tdr.obj.matrix(
     } else {
      parallel::detectCores(logical = TRUE)
  },
-  .verbose = TRUE
+  .verbose = TRUE,
+  .meta = NULL
 )
 }
 \arguments{
@@ -35,14 +36,15 @@ per cell and rownames equal to \code{colnames(x)}.  Cells absent from
 \code{.cell.meta} are dropped with a warning.}
 
 \item{.sample.var}{Character(1).  Column of \code{.cell.meta} naming each
-cell's sample.  Columns constant within every sample become the
-sample-level metadata (\code{@metadata}).}
+cell's sample.  Without \code{.meta}, columns constant within every
+sample become the sample-level metadata (\code{@metadata}).}
 
 \item{.assay.type}{Character.  Only \code{"RNA"} is supported.}
 
 \item{.harmony.var}{Character vector of sample-level columns to correct
 with Harmony in \code{get.landmarks()}, or \code{NULL} (default, no
-batch correction), as in \code{\link{setup.tdr.obj}}.}
+batch correction), as in \code{\link{setup.tdr.obj}}.  With
+\code{.meta}, columns of \code{.meta}.}
 
 \item{.celltype.vec}{Character(1) or \code{NULL}.  Column of
 \code{.cell.meta} with per-cell labels.  Setup only records the labels
@@ -62,6 +64,10 @@ landmarks, and its cap.  See \code{\link{setup.tdr.obj}}.}
 \item{.n.threads}{Integer.  Number of threads.}
 
 \item{.verbose}{Logical.  Print messages.  Default \code{TRUE}.}
+
+\item{.meta}{\code{NULL} (default) or a \code{data.frame} of sample-level
+metadata, one row per sample, row names = sample IDs.  See
+"Sample-level metadata" in Details.}
 }
 \value{
 A \code{\linkS4class{TDRObj}} ready for \code{\link{get.landmarks}}.
@@ -73,7 +79,9 @@ pipeline step, so that the steps can be run one at a time, for example
 to choose cache settings in \code{\link{get.map}} or to skip
 \code{\link{get.embedding}}.  Samples, their order, the
 \code{.min.cells.per.sample} filter and the sample-level metadata are the
-same as in \code{RunTDR()}, which uses the same code.
+same as in \code{RunTDR()}, which uses the same code.  The sample-level
+metadata can instead be given as a table with one row per sample
+(\code{.meta}).
 }
 \details{
 \strong{Same result as \code{RunTDR()}.}  For the same inputs and seed,
@@ -89,6 +97,30 @@ gives the same object as \code{RunTDR(mat, .cell.meta, .sample.var =
 "sample", .seed = 123)} before its final \code{get.embedding()} step.
 \code{RunTDR()} passes \code{.celltype.vec} to
 \code{import_cell_annotations()}; do the same to activate that column.
+
+\strong{Sample-level metadata.}  With \code{.meta = NULL} (default),
+the columns of \code{.cell.meta} that are constant within every sample
+become the sample-level metadata (\code{@metadata}), as in
+\code{RunTDR()}.  Alternatively, give \code{.meta}: a \code{data.frame}
+with one row per sample and the sample IDs (the values of
+\code{.cell.meta[[.sample.var]]}) as row names, which must be unique.
+\code{.cell.meta} then needs only the \code{.sample.var} column, so
+sample-level columns need not be repeated on every cell.
+\itemize{
+\item Every sample with cells in \code{x} must have a row in
+\code{.meta}, including samples then dropped by
+\code{.min.cells.per.sample}; rows of other samples are ignored.
+\item \code{@metadata} holds the rows of the samples kept, in the same
+order as without \code{.meta}, and \code{.meta}'s columns with their
+types unchanged (e.g.\ \code{POSIXct} with its time zone,
+\code{Date}, factor levels), followed by the computed columns
+\code{n.perSample}, \code{n.cells} and \code{log10.n.cells}.
+\code{.meta} must not have columns with these names.
+\item No column of \code{.cell.meta} is added to \code{@metadata}, even
+one constant within each sample; per-cell columns remain available
+to \code{import_cell_annotations()}.
+\item \code{.harmony.var} must name columns of \code{.meta}.
+}
 
 \strong{Cell annotations.}  \code{\link{import_cell_annotations}} imports
 character or factor per-cell columns (convert logical flags, e.g. with
@@ -126,6 +158,10 @@ x <- get.graph(x, .seed = 123)
 x <- get.map(x, .seed = 123, .cache.on.disk = TRUE,
              .cache.persist = TRUE, .cache.path = "/data/project/cache")
 saveRDS(x, "/data/project/tdr.rds")
+
+# Sample-level columns in their own table, one row per sample
+x <- setup.tdr.obj.matrix(mat, .cell.meta = cell.meta[, "sample", drop = FALSE],
+                          .sample.var = "sample", .meta = sample.meta)
 }
 }
 \seealso{

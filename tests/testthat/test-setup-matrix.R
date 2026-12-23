@@ -15,6 +15,7 @@
 #   - persisted on-disk cache, also read in a separate R session
 #   - saved object holds a reference to the BPCells directory, no counts
 #   - import_cell_annotations() on the returned object
+#   - a sample-level metadata table (.meta)
 # Shared .cp_* helpers: helper-cache-persist.R
 # ======================================================================
 
@@ -82,24 +83,36 @@ library(tinydenseR)
   get.map(x, .seed = 42, .verbose = FALSE, ...)
 }
 
-.sm_compare_to_runtdr <- function(step, run) {
-  for (s in c("cells", "metadata", "assay", "landmark.embed",
-              "landmark.annot", "graphs", "density")) {
-    expect_identical(methods::slot(step, s), methods::slot(run, s), label = s)
+# Same object, slot by slot.  identical() on the whole object cannot hold:
+# the source environment, the cache folder and the UMAP model's
+# nearest-neighbour index (an external pointer) differ between runs, so
+# these are compared by content.
+.sm_expect_same <- function(a, b,
+                            slots = setdiff(methods::slotNames(a),
+                                            c("integration", "config", "cellmap"))) {
+  for (s in slots) {
+    expect_identical(methods::slot(a, s), methods::slot(b, s), label = s)
   }
-  # @integration: identical except the UMAP model's nearest-neighbour index,
-  # an external pointer (memory address); it must return the same neighbours
   strip <- function(o) { i <- o@integration; i$umap.model$nn_index <- NULL; i }
-  expect_identical(strip(step), strip(run))
-  nn <- function(o) lapply(0:9, function(k) o@integration$umap.model$nn_index$ann$getNNsByItem(k, 10))
-  expect_identical(nn(step), nn(run))
-  expect_identical(.cp_read_cellmap(step), .cp_read_cellmap(run))
+  expect_identical(strip(a), strip(b))
+  if (!is.null(a@integration$umap.model)) {
+    nn <- function(o) lapply(0:9, function(k) o@integration$umap.model$nn_index$ann$getNNsByItem(k, 10))
+    expect_identical(nn(a), nn(b))
+  }
+  if (length(a@cellmap) > 0L || length(b@cellmap) > 0L) {
+    expect_identical(.cp_read_cellmap(a), .cp_read_cellmap(b))
+  }
   cfg <- function(o) {
     o@config[setdiff(names(o@config), c(".cache.root", "source.env"))]
   }
-  expect_identical(cfg(step), cfg(run))
-  expect_identical(colnames(step@config$source.env$mat),
-                   colnames(run@config$source.env$mat))
+  expect_identical(cfg(a), cfg(b))
+  expect_identical(a@config$source.env$mat, b@config$source.env$mat)
+}
+
+.sm_compare_to_runtdr <- function(step, run) {
+  .sm_expect_same(step, run, slots = c("cells", "metadata", "assay",
+                                       "landmark.embed", "landmark.annot",
+                                       "graphs", "density"))
   # get.embedding() was not run
   expect_length(step@sample.embed, 0L)
   expect_false(length(run@sample.embed) == 0L)
@@ -355,4 +368,202 @@ test_that("import_cell_annotations() works on the object for categorical per-cel
   z <- import_cell_annotations(pers, .cell.meta = kept, .sample.var = "sample",
                                .verbose = FALSE)
   expect_identical(z@cellmap, pers@cellmap)
+})
+
+# ── Sample-level metadata table (.meta) ─────────────────────────────────
+
+# One row per sample, row names = sample IDs: the columns that setup derives
+# from .cell.meta (constant within each sample), in another row order, plus
+# a sample that is not in the matrix
+.sm_sample_meta <- function(meta, cols = c("sample", "batch", "group")) {
+  s <- unique(meta[, cols, drop = FALSE])
+  rownames(s) <- s$sample
+  s <- s[rev(rownames(s)), , drop = FALSE]
+  extra <- s[1, , drop = FALSE]
+  extra[] <- lapply(extra, function(v) if (is.character(v)) "libZ" else v)
+  rownames(extra) <- "libZ"
+  rbind(s, extra)
+}
+
+# A wide table: 50 columns of several types, rows for all five libraries
+# (libE included although it is dropped) in another order
+.sm_wide_meta <- function(ids = c("libD", "libB", "libE", "libA", "libC")) {
+  n <- length(ids)
+  wide <- data.frame(
+    row.names = ids,
+    subject = paste0("S", seq_len(n)),
+    visit = c(1L, 2L, 1L, 3L, 2L)[seq_len(n)],
+    collected = as.POSIXct("2024-03-31 23:30:00", tz = "UTC") + 3600 * seq_len(n),
+    enrolled = as.Date("2024-01-15") + seq_len(n),
+    arm = factor(c("A", "B", "A", "B", "A")[seq_len(n)], levels = c("A", "B", "C")),
+    consent = c(TRUE, FALSE, TRUE, TRUE, NA)[seq_len(n)],
+    dose = c(0.5, 1, 1.5, 2, NA)[seq_len(n)],
+    stringsAsFactors = FALSE
+  )
+  for (i in seq_len(50 - ncol(wide))) {
+    wide[[sprintf("field%02d", i)]] <- sprintf("value%02d_%d", i, seq_len(n))
+  }
+  wide
+}
+
+.sm_computed <- c("n.perSample", "n.cells", "log10.n.cells")
+
+test_that(".meta equal to the derived sample-level metadata gives the same object", {
+  skip_if_not_installed("BPCells")
+  fx <- .sm_data(withr::local_tempdir())
+  sm <- .sm_sample_meta(fx$meta)
+  a <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .verbose = FALSE)
+  b <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .meta = sm,
+                            .verbose = FALSE)
+  expect_identical(b@metadata, a@metadata)
+  .sm_expect_same(b, a)
+  # ... and after get.landmarks(), get.graph(), import_cell_annotations()
+  # and get.map()
+  sa <- suppressWarnings(.sm_steps(a, fx$meta))
+  sb <- suppressWarnings(.sm_steps(b, fx$meta))
+  .sm_expect_same(sb, sa)
+  tdr_cache_cleanup(sa) |> suppressMessages()
+  tdr_cache_cleanup(sb) |> suppressMessages()
+})
+
+test_that("a cell table with only the sample column and a wide .meta", {
+  skip_if_not_installed("BPCells")
+  fx <- .sm_data(withr::local_tempdir())
+  wide <- .sm_wide_meta()
+  x <- setup.tdr.obj.matrix(fx$bp, fx$meta[, "sample", drop = FALSE], "sample",
+                            .meta = wide, .verbose = FALSE)
+  ref <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .verbose = FALSE)
+
+  # Same samples, order, cells and sampling as without .meta
+  kept <- c("libC", "libA", "libB", "libD")
+  expect_identical(names(x@cells), kept)
+  expect_identical(x@cells, ref@cells)
+  expect_identical(x@config$sampling, ref@config$sampling)
+  expect_identical(x@config$key, ref@config$key)
+
+  # .meta's columns for the kept samples, unchanged, then the computed ones
+  expect_identical(rownames(x@metadata), kept)
+  expect_identical(colnames(x@metadata), c(colnames(wide), .sm_computed))
+  expect_identical(x@metadata[, colnames(wide)], wide[kept, ])
+  expect_identical(x@metadata[.sm_computed], ref@metadata[.sm_computed])
+  expect_s3_class(x@metadata$collected, "POSIXct")
+  expect_identical(attr(x@metadata$collected, "tzone"), "UTC")
+  expect_identical(format(x@metadata$collected[1], "%Y-%m-%d %H:%M", tz = "UTC"),
+                   "2024-04-01 04:30")
+  expect_s3_class(x@metadata$enrolled, "Date")
+  expect_identical(levels(x@metadata$arm), c("A", "B", "C"))
+  expect_type(x@metadata$visit, "integer")
+  expect_type(x@metadata$consent, "logical")
+  expect_type(x@metadata$dose, "double")
+
+  # Per-cell columns are not promoted to sample level when .meta is given,
+  # even those constant within each sample (batch, group) ...
+  y <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .meta = wide,
+                            .verbose = FALSE)
+  expect_identical(y@metadata, x@metadata)
+  # ... and stay available to import_cell_annotations()
+  y <- suppressWarnings(.sm_steps(y, fx$meta, .celltype.vec = "celltype"))
+  expect_true(all(c("celltype", "doublet") %in% list_celltyping_solutions(y)))
+  expect_true(.cp_consistent(y, "celltyping"))
+  expect_identical(y@metadata, x@metadata)
+  tdr_cache_cleanup(y) |> suppressMessages()
+})
+
+test_that(".meta must have a row for every sample with cells; extra rows are ignored", {
+  skip_if_not_installed("BPCells")
+  fx <- .sm_data(withr::local_tempdir())
+  sm <- .sm_sample_meta(fx$meta)
+  expect_error(setup.tdr.obj.matrix(fx$bp, fx$meta, "sample",
+                                    .meta = sm[rownames(sm) != "libA", ]),
+               "Samples with cells in x have no row in .meta: libA", fixed = TRUE)
+  # libE has cells, although too few to be kept: it needs a row too
+  expect_error(setup.tdr.obj.matrix(fx$bp, fx$meta, "sample",
+                                    .meta = sm[!rownames(sm) %in% c("libA", "libE"), ]),
+               "no row in .meta: libA, libE", fixed = TRUE)
+  x <- setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .meta = sm,
+                            .verbose = FALSE)
+  expect_identical(rownames(x@metadata), c("libC", "libA", "libB", "libD"))
+
+  # Cells without a sample cannot be matched to .meta
+  cm <- fx$meta
+  cm$sample[2] <- NA
+  expect_error(setup.tdr.obj.matrix(fx$bp, cm, "sample", .meta = sm),
+               "1 cells have no sample (NA in .cell.meta$sample)", fixed = TRUE)
+})
+
+test_that(".harmony.var is validated against .meta", {
+  skip_if_not_installed("BPCells")
+  fx <- .sm_data(withr::local_tempdir())
+  # `site` exists only at sample level, in .meta
+  cm <- fx$meta
+  cm$site <- ifelse(cm$sample %in% c("libC", "libB"), "s1", "s2")
+  sm <- .sm_sample_meta(cm, cols = c("sample", "batch", "group", "site"))
+  x <- setup.tdr.obj.matrix(fx$bp, fx$meta[, "sample", drop = FALSE], "sample",
+                            .meta = sm, .harmony.var = "site", .verbose = FALSE)
+  expect_identical(x@integration$harmony.var, "site")
+  # Same Harmony run as with `site` derived from the cell table
+  ref <- setup.tdr.obj.matrix(fx$bp, cm, "sample", .harmony.var = "site",
+                              .verbose = FALSE)
+  expect_identical(x@metadata, ref@metadata)
+  utils::capture.output(utils::capture.output({
+    lx <- suppressWarnings(get.landmarks(x, .seed = 42, .verbose = FALSE))
+    lr <- suppressWarnings(get.landmarks(ref, .seed = 42, .verbose = FALSE))
+  }), type = "message")
+  expect_false(is.null(lx@integration$harmony.obj))
+  .sm_expect_same(lx, lr)
+
+  # A column constant within samples in .cell.meta but absent from .meta
+  expect_error(setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .meta = .sm_wide_meta(),
+                                    .harmony.var = "batch", .verbose = FALSE),
+               "Variables not found in metadata: batch", fixed = TRUE)
+})
+
+test_that("malformed .meta stops: name clashes, duplicated or missing row names", {
+  skip_if_not_installed("BPCells")
+  fx <- .sm_data(withr::local_tempdir())
+  sm <- .sm_sample_meta(fx$meta)
+  run <- function(m) setup.tdr.obj.matrix(fx$bp, fx$meta, "sample", .meta = m,
+                                          .verbose = FALSE)
+
+  clash <- sm
+  clash$n.cells <- 1L
+  clash$log10.n.cells <- 0
+  expect_error(run(clash), ".meta has columns that setup computes: n.cells, log10.n.cells",
+               fixed = TRUE)
+
+  dup <- sm
+  attr(dup, "row.names") <- c(rownames(sm)[-1], rownames(sm)[2])
+  expect_error(run(dup), "Row names of .meta (sample IDs) must be unique; duplicated:",
+               fixed = TRUE)
+
+  auto <- sm
+  rownames(auto) <- NULL
+  expect_error(run(auto), ".meta must have row names set to the sample IDs",
+               fixed = TRUE)
+
+  expect_error(run(as.list(sm)), ".meta must be a data.frame", fixed = TRUE)
+})
+
+test_that("the saved object grows with .meta's rows, not with its columns times cells", {
+  skip_if_not_installed("BPCells")
+  d <- withr::local_tempdir()
+  few <- .sm_data(file.path(d, "few"), n = 160)
+  many <- .sm_data(file.path(d, "many"), n = 1600)
+  wide <- .sm_wide_meta()
+  narrow <- wide[, "subject", drop = FALSE]
+  size <- function(fx, m) {
+    .sm_rds_size(setup.tdr.obj.matrix(fx$bp, fx$meta[, "sample", drop = FALSE],
+                                      "sample", .meta = m, .verbose = FALSE))
+  }
+  # Cost of 49 more sample-level columns, with 640 and with 6,400 cells
+  cost_few <- size(few, wide) - size(few, narrow)
+  cost_many <- size(many, wide) - size(many, narrow)
+  rows <- .sm_rds_size(wide[c("libC", "libA", "libB", "libD"), ])
+  expect_gt(cost_few, 0)
+  # About the size of the four kept rows saved on their own, with either
+  # number of cells (gzip compresses the whole object, so a few dozen bytes
+  # vary); repeated on every cell, the columns would grow with the cells
+  expect_lt(cost_few, 1.25 * rows)
+  expect_lt(cost_many, 1.25 * rows)
+  expect_lt(abs(cost_many - cost_few), 0.25 * cost_few)
 })

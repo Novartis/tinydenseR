@@ -2085,7 +2085,9 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 #' to choose cache settings in \code{\link{get.map}} or to skip
 #' \code{\link{get.embedding}}.  Samples, their order, the
 #' \code{.min.cells.per.sample} filter and the sample-level metadata are the
-#' same as in \code{RunTDR()}, which uses the same code.
+#' same as in \code{RunTDR()}, which uses the same code.  The sample-level
+#' metadata can instead be given as a table with one row per sample
+#' (\code{.meta}).
 #'
 #' @details
 #' \strong{Same result as \code{RunTDR()}.}  For the same inputs and seed,
@@ -2101,6 +2103,30 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 #' "sample", .seed = 123)} before its final \code{get.embedding()} step.
 #' \code{RunTDR()} passes \code{.celltype.vec} to
 #' \code{import_cell_annotations()}; do the same to activate that column.
+#'
+#' \strong{Sample-level metadata.}  With \code{.meta = NULL} (default),
+#' the columns of \code{.cell.meta} that are constant within every sample
+#' become the sample-level metadata (\code{@metadata}), as in
+#' \code{RunTDR()}.  Alternatively, give \code{.meta}: a \code{data.frame}
+#' with one row per sample and the sample IDs (the values of
+#' \code{.cell.meta[[.sample.var]]}) as row names, which must be unique.
+#' \code{.cell.meta} then needs only the \code{.sample.var} column, so
+#' sample-level columns need not be repeated on every cell.
+#' \itemize{
+#'   \item Every sample with cells in \code{x} must have a row in
+#'     \code{.meta}, including samples then dropped by
+#'     \code{.min.cells.per.sample}; rows of other samples are ignored.
+#'   \item \code{@metadata} holds the rows of the samples kept, in the same
+#'     order as without \code{.meta}, and \code{.meta}'s columns with their
+#'     types unchanged (e.g.\ \code{POSIXct} with its time zone,
+#'     \code{Date}, factor levels), followed by the computed columns
+#'     \code{n.perSample}, \code{n.cells} and \code{log10.n.cells}.
+#'     \code{.meta} must not have columns with these names.
+#'   \item No column of \code{.cell.meta} is added to \code{@metadata}, even
+#'     one constant within each sample; per-cell columns remain available
+#'     to \code{import_cell_annotations()}.
+#'   \item \code{.harmony.var} must name columns of \code{.meta}.
+#' }
 #'
 #' \strong{Cell annotations.}  \code{\link{import_cell_annotations}} imports
 #' character or factor per-cell columns (convert logical flags, e.g. with
@@ -2136,12 +2162,16 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 #'   per cell and rownames equal to \code{colnames(x)}.  Cells absent from
 #'   \code{.cell.meta} are dropped with a warning.
 #' @param .sample.var Character(1).  Column of \code{.cell.meta} naming each
-#'   cell's sample.  Columns constant within every sample become the
-#'   sample-level metadata (\code{@metadata}).
+#'   cell's sample.  Without \code{.meta}, columns constant within every
+#'   sample become the sample-level metadata (\code{@metadata}).
+#' @param .meta \code{NULL} (default) or a \code{data.frame} of sample-level
+#'   metadata, one row per sample, row names = sample IDs.  See
+#'   "Sample-level metadata" in Details.
 #' @param .assay.type Character.  Only \code{"RNA"} is supported.
 #' @param .harmony.var Character vector of sample-level columns to correct
 #'   with Harmony in \code{get.landmarks()}, or \code{NULL} (default, no
-#'   batch correction), as in \code{\link{setup.tdr.obj}}.
+#'   batch correction), as in \code{\link{setup.tdr.obj}}.  With
+#'   \code{.meta}, columns of \code{.meta}.
 #' @param .celltype.vec Character(1) or \code{NULL}.  Column of
 #'   \code{.cell.meta} with per-cell labels.  Setup only records the labels
 #'   in the object, as \code{RunTDR()} does (one label per cell, which adds
@@ -2173,6 +2203,10 @@ RunTDR.IterableMatrix <- function(x, .cell.meta, ...) {
 #' x <- get.map(x, .seed = 123, .cache.on.disk = TRUE,
 #'              .cache.persist = TRUE, .cache.path = "/data/project/cache")
 #' saveRDS(x, "/data/project/tdr.rds")
+#'
+#' # Sample-level columns in their own table, one row per sample
+#' x <- setup.tdr.obj.matrix(mat, .cell.meta = cell.meta[, "sample", drop = FALSE],
+#'                           .sample.var = "sample", .meta = sample.meta)
 #' }
 #' @export
 setup.tdr.obj.matrix <- function(x,
@@ -2192,7 +2226,8 @@ setup.tdr.obj.matrix <- function(x,
                                  } else {
                                    parallel::detectCores(logical = TRUE)
                                  },
-                                 .verbose = TRUE) {
+                                 .verbose = TRUE,
+                                 .meta = NULL) {
 
   if (!inherits(x, c("IterableMatrix", "dgCMatrix"))) {
     stop("x must be a BPCells IterableMatrix or a dgCMatrix ",
@@ -2224,7 +2259,8 @@ setup.tdr.obj.matrix <- function(x,
     .seed = NULL,
     .prop.landmarks = .prop.landmarks,
     .tot.landmarks = .tot.landmarks,
-    .n.threads = .n.threads
+    .n.threads = .n.threads,
+    .meta = .meta
   )$tdr.obj
 }
 
@@ -2239,6 +2275,10 @@ setup.tdr.obj.matrix <- function(x,
 #' \code{setup.tdr.obj.matrix()}: cell and sample filtering, sample order,
 #' sample-level metadata and the locked source environment.
 #'
+#' @param .meta \code{NULL} (sample-level metadata derived from the columns
+#'   of \code{.cell.meta} constant within each sample) or a sample-level
+#'   \code{data.frame}, row names = sample IDs; see
+#'   \code{setup.tdr.obj.matrix()}.
 #' @return A list: \code{tdr.obj} (the TDRObj) and \code{cell.meta}
 #'   (\code{.cell.meta} restricted to the cells kept, in matrix order).
 #' @keywords internal
@@ -2255,7 +2295,8 @@ setup.tdr.obj.matrix <- function(x,
                                 .seed,
                                 .prop.landmarks,
                                 .tot.landmarks,
-                                .n.threads) {
+                                .n.threads,
+                                .meta = NULL) {
 
   # --- Input validation ---
   .assay.type <- match.arg(arg = .assay.type,
@@ -2271,6 +2312,10 @@ setup.tdr.obj.matrix <- function(x,
 
   if (!(.sample.var %in% colnames(.cell.meta))) {
     stop(".sample.var '", .sample.var, "' not found in .cell.meta.")
+  }
+
+  if (!is.null(.meta)) {
+    .meta <- .tdr_check_sample_meta(.meta, .sample.var)
   }
 
   # Determine cell IDs based on assay type orientation
@@ -2318,34 +2363,39 @@ setup.tdr.obj.matrix <- function(x,
          " cells. Check .sample.var or lower .min.cells.per.sample.")
   }
 
-  # Identify sample-level columns (constant within each sample)
-  sample_level_cols <- .cell.meta |>
-    dplyr::group_by(!!rlang::sym(.sample.var)) |>
-    dplyr::summarize(
-      dplyr::across(
-        .cols = dplyr::everything(),
-        .fns = ~ length(unique(.x)) == 1
-      ),
-      .groups = "drop"
-    ) |>
-    (\(df) {
-      non_sv <- df[, !colnames(df) %in% .sample.var, drop = FALSE]
-      colnames(dplyr::select(non_sv, dplyr::where(all)))
-    })()
+  if (!is.null(.meta)) {
+    # Sample-level table given: no column of .cell.meta is promoted
+    sample_meta <- .tdr_sample_meta_rows(.meta, sample_ids, valid, .sample.var)
+  } else {
+    # Identify sample-level columns (constant within each sample)
+    sample_level_cols <- .cell.meta |>
+      dplyr::group_by(!!rlang::sym(.sample.var)) |>
+      dplyr::summarize(
+        dplyr::across(
+          .cols = dplyr::everything(),
+          .fns = ~ length(unique(.x)) == 1
+        ),
+        .groups = "drop"
+      ) |>
+      (\(df) {
+        non_sv <- df[, !colnames(df) %in% .sample.var, drop = FALSE]
+        colnames(dplyr::select(non_sv, dplyr::where(all)))
+      })()
 
-  sample_level_cols <- c(.sample.var, sample_level_cols)
+    sample_level_cols <- c(.sample.var, sample_level_cols)
 
-  sample_meta <- .cell.meta[, sample_level_cols, drop = FALSE] |>
-    dplyr::distinct() |>
-    as.data.frame()
-  rownames(sample_meta) <- sample_meta[[.sample.var]]
+    sample_meta <- .cell.meta[, sample_level_cols, drop = FALSE] |>
+      dplyr::distinct() |>
+      as.data.frame()
+    rownames(sample_meta) <- sample_meta[[.sample.var]]
 
-  # Align sample ordering with first-occurrence order (from dplyr::distinct)
-  # for parity with the explicit get.meta() → get.cells() → setup.tdr.obj()
-  # workflow.  intersect() preserves the order of its first argument, so put
-  # the first-occurrence rownames first.
-  sample_meta <- sample_meta[intersect(rownames(sample_meta), valid),
-                             , drop = FALSE]
+    # Align sample ordering with first-occurrence order (from dplyr::distinct)
+    # for parity with the explicit get.meta() → get.cells() → setup.tdr.obj()
+    # workflow.  intersect() preserves the order of its first argument, so put
+    # the first-occurrence rownames first.
+    sample_meta <- sample_meta[intersect(rownames(sample_meta), valid),
+                               , drop = FALSE]
+  }
 
   # --- Build index-based .cells + locked source env ---
   cell_sample <- .cell.meta[[.sample.var]]
@@ -2417,6 +2467,66 @@ setup.tdr.obj.matrix <- function(x,
   )
 
   list(tdr.obj = tdr.obj, cell.meta = .cell.meta)
+}
+
+
+# Columns that setup adds to @metadata
+.tdr_computed_meta_cols <- c("n.perSample", "n.cells", "log10.n.cells")
+
+#' Check a sample-level metadata table given to setup.tdr.obj.matrix()
+#'
+#' @return \code{.meta} as a plain \code{data.frame}, columns unchanged.
+#' @keywords internal
+#' @noRd
+.tdr_check_sample_meta <- function(.meta, .sample.var) {
+  if (!is.data.frame(.meta)) {
+    stop(".meta must be a data.frame with one row per sample.")
+  }
+  .meta <- as.data.frame(.meta)
+  # Negative: automatic row names (1, 2, ...), which are not sample IDs
+  if (.row_names_info(.meta) < 0L) {
+    stop(".meta must have row names set to the sample IDs (the values of ",
+         ".cell.meta$", .sample.var, "), e.g. rownames(.meta) <- .meta$",
+         .sample.var, ".")
+  }
+  dup <- unique(rownames(.meta)[duplicated(rownames(.meta))])
+  if (length(dup) > 0L) {
+    stop("Row names of .meta (sample IDs) must be unique; duplicated: ",
+         paste(utils::head(dup, 10), collapse = ", "), ".")
+  }
+  clash <- intersect(colnames(.meta), .tdr_computed_meta_cols)
+  if (length(clash) > 0L) {
+    stop(".meta has columns that setup computes: ",
+         paste(clash, collapse = ", "), ". Rename or remove them.")
+  }
+  .meta
+}
+
+#' Rows of .meta for the kept samples, in the order of the derived table
+#'
+#' Every sample with cells needs a row.  Kept samples are ordered by first
+#' occurrence among the cells, as the table derived from \code{.cell.meta}
+#' (\code{dplyr::distinct()}) is.  Columns and their types are unchanged.
+#'
+#' @keywords internal
+#' @noRd
+.tdr_sample_meta_rows <- function(.meta, sample_ids, valid, .sample.var) {
+  n_na <- sum(is.na(sample_ids))
+  if (n_na > 0L) {
+    stop(n_na, " cells have no sample (NA in .cell.meta$", .sample.var,
+         "); they cannot be matched to .meta.")
+  }
+  ids <- unique(as.character(sample_ids))
+  missing <- setdiff(ids, rownames(.meta))
+  if (length(missing) > 0L) {
+    stop("Samples with cells in x have no row in .meta: ",
+         paste(utils::head(missing, 10), collapse = ", "),
+         if (length(missing) > 10L) paste0(" (", length(missing), " in total)"),
+         ". rownames(.meta) must be the sample IDs (the values of .cell.meta$",
+         .sample.var, ").")
+  }
+  keep <- intersect(ids, valid)
+  .meta[match(keep, rownames(.meta)), , drop = FALSE]
 }
 
 
